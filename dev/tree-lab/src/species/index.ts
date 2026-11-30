@@ -10,6 +10,7 @@ import { type V3, fbm3, noise3, groundAt } from '../framework/math.ts';
 import { growOak, oakBark, OAK, OAK_A, OAK_B, OAK_C, type OakConfig } from './oak.ts';
 import { growPine, pineBark, PINE } from './pine.ts';
 import { growBirch, birchBark, BIRCH } from './birch.ts';
+import { growWiggen, wiggenBark, WIGGEN, WIGGEN_STAGES, type WiggenInfo, type WiggenStage } from './wiggen.ts';
 import type { FoliageSpec } from '../framework/foliage.ts';
 
 // ---- summer foliage (framework/foliage.ts). Texture layers: sprites 0 oak, 1 birch, 2 pine; cards 3 oak, 4 birch, 5 pine.
@@ -105,6 +106,42 @@ const junctionPoi = (sk: Skeleton, trunkY: number, trunkDist: number): Poi => {
   return { trunkY, trunkAz: 0.5, trunkDist, junction: j.p, junctionAz: 0.7, junctionEl: 0.2, junctionDist: 2.8 + j.r * 7 };
 };
 
+// Wiggentree (magical, seed-defined; Stage A: structure). Placeholder foliage until Stage C: sparse birch-layer leaves.
+const WIGGEN_LEAVES: FoliageSpec = { ...BIRCH_LEAVES, seed: 61, density: 0.55, fullness: 0.6, droop: 0.7 };
+// the strands, the limb bases and the root crowns are one fused surface; the region comes from the grown specimen
+const wiggenMesh = (sk: Skeleton, chains: Chain[], lod: LodSpec, out: MeshOut) => {
+  const w = (sk as unknown as { wiggen: WiggenInfo }).wiggen;
+  const li = lod.step < 2 ? 0 : lod.step < 4 ? 1 : 2;
+  const cells = [0.05, 0.11];
+  if (li >= cells.length) { meshChains(sk, chains, lod, wiggenBark as BarkFn, out); return; }
+  const o: FusionOpts = { min: w.region.min, max: w.region.max, cell: cells[li] * Math.max(0.6, Math.min(1.4, w.trunkR / 0.6)), minR: Math.max(0.05, w.trunkR * 0.16), bark: wiggenBark as BarkFn, blend: 0.34 - 0.24 * w.genes.grooveDepth, ground: groundAt, flare: { top: 0.6, depth: 0.5, steps: 6, slope: 0.15 } };
+  const starts = tubeStarts(chains, o, FUSE_OVERLAP);
+  fuse(sk, o, out);
+  meshChains(sk, chains, lod, o.bark, out, { startCut: (c) => starts.get(c) ?? 0 });
+};
+/** A Wiggentree specimen: seed and age (years or a stage name). Ids: 'wiggen' (seed 1, mature), 'wiggen:<seed>',
+ *  'wiggen:<seed>:<stage|years>'. */
+export function makeWiggenDef(seed = WIGGEN.seed, age: number | WiggenStage = 'mature', id?: string): SpeciesDef {
+  const years = typeof age === 'number' ? age : WIGGEN_STAGES[age];
+  const stageName = typeof age === 'number' ? `${age} years` : age;
+  return {
+    id: id ?? (seed === WIGGEN.seed && age === 'mature' ? 'wiggen' : `wiggen:${seed}:${age}`), species: 'Wiggentree', latin: WIGGEN.latin, variant: `Seed ${seed} · ${stageName}`,
+    name: `Wiggentree — seed ${seed}`, status: 'new', material: 'oak',
+    summary: 'Magical species, fully procedural from a seed: intertwined spiralling trunk of fused wood strands, serpentine limbs, exposed twisted roots.',
+    seed, preset: `growWiggen(seed ${seed}, ${stageName})`, crownR: 8, figure: [4.5, 3.5],
+    params: { 'growth model': 'seed-defined genetic profile → age and site development → fused strands, serpentine limbs, arching roots', seed, age: years },
+    grow: () => growWiggen({ seed, age: years }), bark: wiggenBark as BarkFn, foliage: WIGGEN_LEAVES, mesh: wiggenMesh,
+    poi: (sk) => { const w = (sk as unknown as { wiggen: WiggenInfo }).wiggen; return { trunkY: Math.min(1.6, w.forkY * 0.4), trunkAz: 0.5, trunkDist: 2.5 + w.trunkR * 7, junction: [0, w.forkY, 0], junctionAz: 0.7, junctionEl: 0.2, junctionDist: 3 + w.trunkR * 6 }; },
+  };
+}
+export function wiggenFromId(id: string): SpeciesDef | null {
+  if (id === 'wiggen') return makeWiggenDef();
+  const m = /^wiggen:(\d+)(?::(\w+))?$/.exec(id); if (!m) return null;
+  const a = m[2]; const age = !a ? 'mature' : /^\d+$/.test(a) ? +a : (a as WiggenStage);
+  if (typeof age === 'string' && !(age in WIGGEN_STAGES)) return null;
+  return makeWiggenDef(+m[1], age, id);
+}
+
 export const SPECIES: SpeciesDef[] = [
   {
     id: 'oak-a', species: 'Pedunculate oak', latin: OAK.latin, variant: 'Survivor', name: 'Oak A — Survivor', status: 'preserved', material: 'oak',
@@ -154,4 +191,5 @@ export const SPECIES: SpeciesDef[] = [
     mesh: fusedMesh(birchBark as BarkFn, region([-1.5, -0.7, -1.5], [1.5, 2.2, 1.5], [0.025, 0.06], 0.05, birchBark as BarkFn, 0.6, undefined, BIRCH_FLARE)),
     poi: (sk) => { const j = mainJunction(sk); return { trunkY: 1.4, trunkAz: 0.4, trunkDist: 3.2, junction: j.p, junctionAz: 0.6, junctionEl: 0.1, junctionDist: 2.2 }; },
   },
+  makeWiggenDef(),
 ];

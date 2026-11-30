@@ -3,7 +3,7 @@
 import { MeshOut, meshChains, LODS, type BarkFn } from './framework/mesher.ts';
 import type { Skeleton, Chain, TNode } from './framework/skeleton.ts';
 import { type V3 } from './framework/math.ts';
-import { SPECIES, type SpeciesDef, type Poi } from './species/index.ts';
+import { SPECIES, wiggenFromId, type SpeciesDef, type Poi } from './species/index.ts';
 import { growFoliage, unpackPos, type Foliage } from './framework/foliage.ts';
 
 export interface LodMesh { v: Float32Array; i: Uint32Array; tris: number; verts: number; ms: number }
@@ -21,7 +21,7 @@ export interface BuiltSpecimen {
 }
 
 export function specimen(id: string): SpeciesDef {
-  const d = SPECIES.find((s) => s.id === id);
+  const d = SPECIES.find((s) => s.id === id) ?? wiggenFromId(id);
   if (!d) throw new Error(`unknown specimen ${id}`);
   return d;
 }

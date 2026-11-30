@@ -4,7 +4,7 @@
 import { stepLod, type LodState } from './lodstate.ts';
 import { MeshOut } from '../framework/mesher.ts';
 import { groundAt } from '../framework/math.ts';
-import { SPECIES, type SpeciesDef } from '../species/index.ts';
+import { SPECIES, wiggenFromId, type SpeciesDef } from '../species/index.ts';
 import type { BuiltSpecimen } from '../build.ts';
 import { cacheGet, cachePut } from './meshcache.ts';
 import { type Viewer, type GpuMesh, type GpuFoliage, type Draw, type FoliageRep, KIND, MAT } from '../render/viewer.ts';
@@ -39,7 +39,13 @@ export class SpecimenStore {
   constructor(workerUrl: string | URL, parallel = 2, commit = 'dev') {
     this.workerUrl = workerUrl; this.parallel = parallel; this.commit = commit;
     for (const def of SPECIES) this.entries.set(def.id, { def, gpu: [null, null, null] }); }
-  get(id: string): Entry { const e = this.entries.get(id); if (!e) throw new Error(`unknown specimen ${id}`); return e; }
+  get(id: string): Entry {
+    let e = this.entries.get(id);
+    // seed-defined species (Wiggentree): 'wiggen:<seed>[:<stage|years>]' entries are created on demand
+    if (!e) { const def = wiggenFromId(id); if (def) { e = { def, gpu: [null, null, null] }; this.entries.set(id, e); } }
+    if (!e) throw new Error(`unknown specimen ${id}`);
+    return e;
+  }
   load(id: string): Promise<BuiltSpecimen> {
     const e = this.get(id);
     if (e.built) return Promise.resolve(e.built);
