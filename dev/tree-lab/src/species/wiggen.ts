@@ -63,12 +63,12 @@ export interface WiggenGenes {
 
 const STREAMS = ['proportions', 'trunk', 'strands', 'limbs', 'branches', 'crown', 'roots', 'bark', 'foliage', 'growth', 'ageing', 'surface'] as const;
 // stream seeds: an avalanche hash of (seed, stream), so neighbouring seeds give unrelated streams
-const streamSeed = (seed: number, k: number) => {
+export const streamSeed = (seed: number, k: number) => {
   let h = (Math.imul(seed | 0, 0x9e3779b1) ^ Math.imul(k + 0x1234567, 0x85ebca77)) >>> 0;
   h ^= h >>> 16; h = Math.imul(h, 0x7feb352d); h ^= h >>> 15; h = Math.imul(h, 0x846ca68b); h ^= h >>> 16;
   return h >>> 0;
 };
-const streamOf = (seed: number, name: (typeof STREAMS)[number]) => rng(streamSeed(seed, STREAMS.indexOf(name)));
+export const streamOf = (seed: number, name: (typeof STREAMS)[number]) => rng(streamSeed(seed, STREAMS.indexOf(name)));
 
 /** Seed → genetic profile. Each block draws from its own stream; coupled traits are derived, not drawn twice. */
 export function deriveGenes(seed: number): WiggenGenes {

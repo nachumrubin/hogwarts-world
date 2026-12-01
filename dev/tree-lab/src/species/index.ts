@@ -6,10 +6,11 @@
 import type { Skeleton, Chain } from '../framework/skeleton.ts';
 import { type LodSpec, type MeshOut, type BarkFn, meshChains, FUSE_OVERLAP } from '../framework/mesher.ts';
 import { fuse, tubeStarts, type FusionOpts } from '../framework/fusion.ts';
-import { type V3, fbm3, noise3, groundAt } from '../framework/math.ts';
+import { type V3, fbm3, noise3, groundAt, sub, clamp } from '../framework/math.ts';
 import { growOak, oakBark, OAK, OAK_A, OAK_B, OAK_C, type OakConfig } from './oak.ts';
 import { growPine, pineBark, PINE } from './pine.ts';
 import { growBirch, birchBark, BIRCH } from './birch.ts';
+import { growWiggen2, wiggen2EntranceCarve, WIGGEN2_VERSION, type Wiggen2Info } from './wiggen2.ts';
 import { WIGGEN, WIGGEN_ENV, WIGGEN_STAGES, deriveGenes, growWiggen, stageName, wiggenHollowCarve, type WiggenEnv, type WiggenGenes, type WiggenInfo, type WiggenStage, wiggenBark } from './wiggen.ts';
 import type { FoliageSpec } from '../framework/foliage.ts';
 
@@ -186,7 +187,34 @@ export function parseWiggenId(id: string): { seed: number; age: number | WiggenS
   }
   return { seed: +m[1], age, env, overrides };
 }
+// ---- Wiggentree V2 (structural proof of concept): column bundles meshed as one implicit surface over the thick wood
+const wiggen2Mesh = (sk: Skeleton, chains: Chain[], lod: LodSpec, out: MeshOut) => {
+  const w = (sk as unknown as { wiggen2: Wiggen2Info }).wiggen2, minR = (sk as unknown as { wiggen2minR: number }).wiggen2minR;
+  const li = lod.step < 2 ? 0 : lod.step < 4 ? 1 : 2;
+  if (li >= 2) { meshChains(sk, chains, lod, wiggenBark as BarkFn, out); return; }
+  // cell: about a third of a column's radius, coarsened only as far as a ~7 M-cell grid budget requires
+  const ext = sub(w.region.max, w.region.min);
+  let cell = clamp(w.colR / 4.5, 0.028, 0.08) * (li ? 2.2 : 1);
+  while ((ext[0] * ext[1] * ext[2]) / cell ** 3 > 2e7) cell *= 1.06;   // PoC budget (production: cache offline by seed + version)
+  const o: FusionOpts = { min: w.region.min, max: w.region.max, cell, minR, bark: wiggenBark as BarkFn, blend: 0.18, seqSpan: 40, seqBlend: 0.06, ground: groundAt, flare: { top: 0.3, depth: 0.2, steps: 3, slope: 0.1 }, carve: w.carve ? wiggen2EntranceCarve(w.carve.entrance) : undefined };
+  const starts = tubeStarts(chains, o, FUSE_OVERLAP);
+  fuse(sk, o, out);
+  meshChains(sk, chains, lod, o.bark, out, { startCut: (c) => starts.get(c) ?? 0 });
+};
+export function makeWiggen2Def(seed = WIGGEN.seed, age: number | WiggenStage = 'mature', id?: string): SpeciesDef {
+  const years = typeof age === 'number' ? age : WIGGEN_STAGES[age];
+  const def = makeWiggenDef(seed, age);
+  return {
+    ...def, id: id ?? `wiggen2:${seed}:${age}`, name: `Wiggentree V2 — seed ${seed}`, status: 'new', variant: `V2 structural PoC · seed ${seed} · ${typeof age === 'number' ? age + ' years' : age}`,
+    summary: 'Structural proof of concept: growth columns running from roots through a pressed, lobed trunk into bundled limbs; one implicit surface.',
+    preset: `growWiggen2(seed ${seed}, ${years} years)`, params: { ...def.params, generator: WIGGEN2_VERSION },
+    grow: () => growWiggen2({ seed, age: years }), mesh: wiggen2Mesh,
+    poi: (sk) => { const w = (sk as unknown as { wiggen2: Wiggen2Info }).wiggen2; return { trunkY: Math.min(1.6, w.forkY * 0.4), trunkAz: 0.5, trunkDist: 2.5 + w.trunkR * 7, junction: [0, w.forkY, 0], junctionAz: 0.7, junctionEl: 0.2, junctionDist: 3 + w.trunkR * 6 }; },
+  };
+}
 export function wiggenFromId(id: string): SpeciesDef | null {
+  const v2 = /^wiggen2:(\d+):(\w+)$/.exec(id);
+  if (v2) { const a = /^\d+$/.test(v2[2]) ? +v2[2] : (v2[2] as WiggenStage); if (typeof a === 'string' && !(a in WIGGEN_STAGES)) return null; return makeWiggen2Def(+v2[1], a, id); }
   const p = parseWiggenId(id); if (!p) return null;
   return makeWiggenDef(p.seed, p.age, id, p.env, p.overrides);
 }

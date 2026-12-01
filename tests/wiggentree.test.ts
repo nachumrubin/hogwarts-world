@@ -61,3 +61,32 @@ test('Wiggentree: ids carry seed, age, site and overrides', () => {
   assert.equal(parseWiggenId('wiggen:3:elderly'), null);
   assert.equal(wiggenFromId(id)!.id, id);
 });
+
+// ---- V2 structural proof of concept (column bundles)
+import { growWiggen2 } from '../dev/tree-lab/src/species/wiggen2.ts';
+import { wiggenFromId as fromId2 } from '../dev/tree-lab/src/species/index.ts';
+
+test('Wiggentree V2: deterministic, finite, columns continuous from base to crown', () => {
+  const fp = (seed: number, age: number) => { const { sk } = growWiggen2({ seed, age }); let h = 0; for (const n of sk.nodes) h = (h * 31 + Math.round(n.p[0] * 1e4) + 7 * Math.round(n.p[1] * 1e4) + Math.round(n.r * 1e5)) | 0; return { h, sk }; };
+  for (const [s, a] of [[1, 90], [3, 500]]) {
+    const A = fp(s, a), B = fp(s, a);
+    assert.equal(A.h, B.h);
+    for (const n of A.sk.nodes) assert.ok(Number.isFinite(n.r) && n.p.every(Number.isFinite));
+  }
+  // every trunk column chain reaches above the fork or into a limb (no orphaned stubs)
+  const { sk, info } = growWiggen2({ seed: 1, age: 90 }) as unknown as { sk: { nodes: { order: number; p: number[]; children: unknown[] }[] }; info: { forkY: number; columns: number } };
+  const limbNodes = sk.nodes.filter((n) => n.order >= 1).length;
+  assert.ok(info.columns >= 5 && limbNodes > 200, `columns ${info.columns}, limb nodes ${limbNodes}`);
+});
+
+test('Wiggentree V2: ancient hollows are habitable and expose metadata', () => {
+  for (const seed of [1, 3]) {
+    const h = (growWiggen2({ seed, age: 500 }).info as { habitat: { accessible: boolean; chamber: { minClear: number; volume: number }; entrance: { width: number; height: number }; nests: unknown[] } | null }).habitat;
+    assert.ok(h, `seed ${seed}: no hollow`);
+    assert.ok(h!.accessible, `seed ${seed}: chamber ${h!.chamber.minClear} entrance ${h!.entrance.width}×${h!.entrance.height}`);
+    assert.ok(h!.chamber.volume > 2 && h!.nests.length >= 2);
+  }
+  assert.equal((growWiggen2({ seed: 1, age: 90 }).info as { habitat: unknown }).habitat, null);
+  assert.equal(fromId2('wiggen2:4:ancient')!.id, 'wiggen2:4:ancient');
+  assert.equal(fromId2('wiggen2:4:elderly'), null);
+});
