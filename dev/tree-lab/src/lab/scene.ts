@@ -237,6 +237,8 @@ export class LabScene {
   placed: Placed[] = [];
   /** draw the summer foliage (false: the leafless tree, for matched comparisons) */
   showFoliage = true;
+  /** scale references (figure beside each tree, ranging pole); review captures switch them off */
+  props = true;
   /** foliage representation (the foliage studies compare them; hybrid is the lab's choice) */
   rep: FoliageRep = 'hybrid';
   box: Box = { min: [-10, 0, -10], max: [10, 20, 10] };
@@ -319,11 +321,11 @@ export class LabScene {
       if (this.stand) return;
       const def = this.store.get(p.id).def, fz = def.figure ?? [def.crownR * 0.25 + 3, 2.5];
       const fx = p.offset[0] + fz[0], fzz = p.offset[2] + fz[1];
-      draws.push({ mesh: this.figure!, offset: [fx, groundAt(fz[0], fz[1]), fzz], kind: KIND.figure });
+      if (this.props) draws.push({ mesh: this.figure!, offset: [fx, groundAt(fz[0], fz[1]), fzz], kind: KIND.figure });
     });
     this.fading = fading;
     const first = this.placed[0], fdef = this.store.get(first.id).def, ff = fdef.figure ?? [4, 2.5];
-    draws.push({ mesh: this.pole!, offset: [first.offset[0] + ff[0] + 1.2, -0.05, first.offset[2] + ff[1] + 0.4], kind: KIND.pole });
+    if (this.props) draws.push({ mesh: this.pole!, offset: [first.offset[0] + ff[0] + 1.2, -0.05, first.offset[2] + ff[1] + 0.4], kind: KIND.pole });
     this.impostors?.setInstances(this.stand ? imp : []);
     this.viewer.setDraws(draws);
     this.viewer.fitShadow([this.box.min[0] - 6, -1, this.box.min[2] - 6], [this.box.max[0] + 6, this.box.max[1] + 1, this.box.max[2] + 6]);

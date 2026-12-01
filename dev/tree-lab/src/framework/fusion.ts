@@ -17,6 +17,13 @@ export interface FusionOpts {
   blend: number;
   /** same-chain joints closer than this many segments blend lightly (default 4); `seqBlend` is that blend (default 0.12) */
   seqSpan?: number;
+  /** extra capsule bounding padding (m) for surfaces displaced far beyond the capsules (default 0) */
+  pad?: number;
+  /** blend radius from a continuously blended running radius instead of the nearest-so-far capsule's (no jumps where
+   *  that capsule changes: needed for massive junctions); `gate` = distance beyond which capsules are skipped (default
+   *  0.5 m, must exceed the largest blend radius) */
+  runningR?: boolean;
+  gate?: number;
   seqBlend?: number;
   /** optional carve: signed distance of the removed volume (negative inside), given the uncarved distance */
   carve?: (p: V3, d: number) => number;
@@ -59,7 +66,7 @@ export function fuse(sk: Skeleton, o: FusionOpts, out: MeshOut): { triangles: nu
     if (Math.min(ra, rb) < o.minR && !(n.root && p === sk.root)) continue;
     if (!inRegion(p.p, o, ra) && !inRegion(n.p, o, rb)) continue;
     const ax = sub(n.p, p.p), L = Math.sqrt(dot(ax, ax)); if (L < 1e-4) continue;
-    const R = Math.max(ra, rb) * 1.15 + 0.1;
+    const R = Math.max(ra, rb) * 1.15 + 0.1 + (o.pad ?? 0);
     const ci = axisOf.get(n) ?? [-1 - n.id, 0];
     caps.push({ a: p.p, b: n.p, ra, rb, axis: mul(ax, 1 / L), L, node: n, chain: ci[0], at: ci[1], sg: signs.get(ci[0]) ?? 1, va: V.get(p) ?? 0,
       lo: [Math.min(p.p[0], n.p[0]) - R, Math.min(p.p[1], n.p[1]) - R, Math.min(p.p[2], n.p[2]) - R],
@@ -111,20 +118,23 @@ export function fuse(sk: Skeleton, o: FusionOpts, out: MeshOut): { triangles: nu
     const k = (x + 4096) * 8192 + z + 4096; let l = flareCell.get(k); if (!l) flareCell.set(k, l = []); l.push(c);
   }
   const raw = (p: V3, list: Cap[]): { d: number; cap: Cap | null; t: number; bk: number; cavity: boolean } => {
-    let d = 1e9, best: Cap | null = null, bt = 0, dPlain = 1e9, bk = 0;
+    let d = 1e9, best: Cap | null = null, bt = 0, dPlain = 1e9, bk = 0, rcur = 1e9;
+    const gate = o.gate ?? 0.5;
     for (const c of list) {
       if (p[0] < c.lo[0] || p[1] < c.lo[1] || p[2] < c.lo[2] || p[0] > c.hi[0] || p[1] > c.hi[1] || p[2] > c.hi[2]) continue;
       const q = sdCone(p, c);
-      if (q.d < d + 0.5) {
+      if (q.d < d + gate) {
         // polynomial smooth minimum, blend radius ∝ the thinner member (continuous forks, no fat webbing on twigs).
         // Segments of one branch (up to four joints apart: on a thick stem those reach each other) join with a light
         // blend (0.12 r): the full blend inflated a straight stem in rings (and made it fatter than the tube that
         // continues it); a plain minimum left a crease at every joint.
         const seq = best !== null && c.chain === best.chain && Math.abs(c.at - best.at) <= seqSpan;
-        const rr = Math.min(c.ra + (c.rb - c.ra) * q.t, best ? best.ra : 1e9);
+        const rc = c.ra + (c.rb - c.ra) * q.t;
+        const rr = o.runningR ? Math.min(rc, rcur) : Math.min(rc, best ? best.ra : 1e9);
         const k = (seq ? seqBlend : o.blend) * rr + 1e-4;
         const h = clamp(0.5 + 0.5 * (q.d - d) / k, 0, 1);
         const nd = d > 1e8 ? q.d : q.d * (1 - h) + d * h - k * h * (1 - h);
+        if (o.runningR) rcur = d > 1e8 ? rc : rcur * h + rc * (1 - h);
         if (q.d < dPlain) { best = c; bt = q.t; dPlain = q.d; }
         d = nd;
       }

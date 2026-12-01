@@ -1427,6 +1427,17 @@ export function viewProj(eye: number[], target: number[], fovY: number, aspect: 
   for (let c = 0; c < 4; c++) for (let rr = 0; rr < 4; rr++) { let s = 0; for (let k = 0; k < 4; k++) s += P[k * 4 + rr] * V[c * 4 + k]; out[c * 4 + rr] = s; }
   return out;
 }
+/** Column-major orthographic (standard depth 0..1, half-height `halfH` metres) × look-at: for review elevations. */
+export function orthoProj(eye: number[], target: number[], halfH: number, aspect: number, near = 0.05, far = 2000): Float32Array {
+  const f = norm3(sub3(target, eye));
+  const upv = Math.abs(f[1]) > 0.999 ? [0, 0, -1] : [0, 1, 0];
+  const r = norm3(cross3(f, upv)), u = cross3(r, f);
+  const P = [1 / (halfH * aspect), 0, 0, 0, 0, 1 / halfH, 0, 0, 0, 0, 1 / (near - far), 0, 0, 0, near / (near - far), 1];
+  const V = [r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0, -dot3(r, eye), -dot3(u, eye), dot3(f, eye), 1];
+  const out = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let rr = 0; rr < 4; rr++) { let s = 0; for (let k = 0; k < 4; k++) s += P[k * 4 + rr] * V[c * 4 + k]; out[c * 4 + rr] = s; }
+  return out;
+}
 const sub3 = (a: number[], b: number[]) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot3 = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross3 = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];

@@ -90,3 +90,38 @@ test('Wiggentree V2: ancient hollows are habitable and expose metadata', () => {
   assert.equal(fromId2('wiggen2:4:ancient')!.id, 'wiggen2:4:ancient');
   assert.equal(fromId2('wiggen2:4:elderly'), null);
 });
+
+// ---- V3 heroes (macrogeometry first)
+import { growWiggen3, wiggen3Bark } from '../dev/tree-lab/src/species/wiggen3.ts';
+
+test('Wiggentree V3: heroes are deterministic and finite; the ancient carries a chamber, a snapped limb and deadwood', () => {
+  for (const k of ['mature', 'ancient'] as const) {
+    const a = growWiggen3(k), b = growWiggen3(k);
+    assert.equal(a.sk.nodes.length, b.sk.nodes.length);
+    for (let n = 0; n < a.sk.nodes.length; n += 97) assert.deepEqual(a.sk.nodes[n].p, b.sk.nodes[n].p);
+    for (const n of a.sk.nodes) assert.ok(Number.isFinite(n.r) && n.p.every(Number.isFinite));
+  }
+  const anc = growWiggen3('ancient');
+  const i = anc.info as unknown as { chamber: unknown; events: string[] };
+  assert.ok(i.chamber);
+  assert.ok(anc.sk.nodes.some((n) => n.broken) && anc.sk.nodes.some((n) => n.dead));
+  assert.equal((growWiggen3('mature').info as unknown as { chamber: unknown }).chamber, null);
+});
+
+test('Wiggentree V3: formation relief is continuous along the trunk (no steps where capsules change)', () => {
+  const r = growWiggen3('mature') as unknown as { sk: { w3form: Map<any, any>; w3attach: any[] } };
+  const forms = r.sk.w3form, bark = wiggen3Bark(forms, r.sk.w3attach);
+  const tr = [...forms.keys()].filter((n) => forms.get(n).cf.trunk && n.parent);
+  let jumps = 0;
+  for (let a = 0; a < 6.28; a += 0.6) {
+    let prev: number | null = null;
+    for (let y = 1; y < 5.5; y += 0.005) {   // fine steps: a true step stays, a steep slope does not
+      const p: [number, number, number] = [Math.cos(a) * 1.1, y, Math.sin(a) * 1.1];
+      const n = tr.reduce((b, m) => (Math.abs(m.p[1] - y) < Math.abs(b.p[1] - y) ? m : b), tr[0]);
+      const v = bark(p, [0, 1, 0], n.r, n);
+      if (prev !== null && Math.abs(v - prev) > 0.02) jumps++;
+      prev = v;
+    }
+  }
+  assert.equal(jumps, 0);
+});

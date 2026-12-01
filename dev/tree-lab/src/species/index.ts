@@ -10,6 +10,7 @@ import { type V3, fbm3, noise3, groundAt, sub, clamp } from '../framework/math.t
 import { growOak, oakBark, OAK, OAK_A, OAK_B, OAK_C, type OakConfig } from './oak.ts';
 import { growPine, pineBark, PINE } from './pine.ts';
 import { growBirch, birchBark, BIRCH } from './birch.ts';
+import { growWiggen3, wiggen3Bark, wiggen3Carve, HEROES, WIGGEN3_VERSION, type HeroKind, type Wiggen3Info } from './wiggen3.ts';
 import { growWiggen2, wiggen2EntranceCarve, WIGGEN2_VERSION, type Wiggen2Info } from './wiggen2.ts';
 import { WIGGEN, WIGGEN_ENV, WIGGEN_STAGES, deriveGenes, growWiggen, stageName, wiggenHollowCarve, type WiggenEnv, type WiggenGenes, type WiggenInfo, type WiggenStage, wiggenBark } from './wiggen.ts';
 import type { FoliageSpec } from '../framework/foliage.ts';
@@ -212,7 +213,46 @@ export function makeWiggen2Def(seed = WIGGEN.seed, age: number | WiggenStage = '
     poi: (sk) => { const w = (sk as unknown as { wiggen2: Wiggen2Info }).wiggen2; return { trunkY: Math.min(1.6, w.forkY * 0.4), trunkAz: 0.5, trunkDist: 2.5 + w.trunkR * 7, junction: [0, w.forkY, 0], junctionAz: 0.7, junctionEl: 0.2, junctionDist: 3 + w.trunkR * 6 }; },
   };
 }
+// ---- Wiggentree V3 heroes (macrogeometry first): 'wiggen3:mature', 'wiggen3:ancient', ':cut' = chamber cutaway
+const wiggen3Mesh = (cut: boolean) => (sk: Skeleton, chains: Chain[], lod: LodSpec, out: MeshOut) => {
+  const w = (sk as unknown as { wiggen3: Wiggen3Info }).wiggen3, forms = (sk as unknown as { w3form: Parameters<typeof wiggen3Bark>[0] }).w3form;
+  const bark = ((sk as unknown as { w3flat: boolean }).w3flat ? () => 0 : wiggen3Bark(forms, (sk as unknown as { w3attach: { p: V3; r: number; k0: number; k1: number }[] }).w3attach)) as BarkFn;
+  const li = lod.step < 2 ? 0 : lod.step < 4 ? 1 : 2;
+  if (li >= 2) { meshChains(sk, chains, lod, bark, out); return; }
+  const ext = sub(w.region.max, w.region.min);
+  let cell = (w.kind === 'ancient' ? 0.085 : 0.055) * (li ? 2.2 : 1);
+  while ((ext[0] * ext[1] * ext[2]) / cell ** 3 > 2.2e7) cell *= 1.05;
+  const o: FusionOpts = { min: w.region.min, max: w.region.max, cell, minR: w.minR, bark, pad: w.kind === 'ancient' ? 1.3 : 0.8, runningR: true, gate: w.kind === 'ancient' ? 1.2 : 0.6, blend: 0.35, seqSpan: 60, seqBlend: 0.05, ground: groundAt, flare: { top: 0.4, depth: 0.3, steps: 3, slope: 0.15 }, carve: w.chamber ? wiggen3Carve(w.chamber) : undefined };
+  const starts = tubeStarts(chains, o, FUSE_OVERLAP);
+  fuse(sk, o, out);
+  meshChains(sk, chains, lod, o.bark, out, { startCut: (c) => starts.get(c) ?? 0 });
+  if (cut && w.chamber) {
+    // cutaway: drop the triangles in front of the chamber (towards the entrance side, around the bole) to show it
+    const c = w.chamber.center, ex = w.chamber.ex, R = w.trunkR + 1.5, top = w.chamber.radii[1] * 2 + 1.2;
+    const keep: number[] = [];
+    for (let k = 0; k < out.i.length; k += 3) {
+      let cx = 0, cy = 0, cz = 0;
+      for (let j = 0; j < 3; j++) { const b = out.i[k + j] * 16; cx += out.v[b] / 3; cy += out.v[b + 1] / 3; cz += out.v[b + 2] / 3; }
+      const side = (cx - c[0]) * -ex[2] + (cz - c[2]) * ex[0];      // across the entrance axis
+      const front = side > 0.05 && Math.hypot(cx - c[0], cz - c[2]) < R && cy < top;
+      if (!front) keep.push(out.i[k], out.i[k + 1], out.i[k + 2]);
+    }
+    out.i = keep;
+  }
+};
+export function makeWiggen3Def(kind: HeroKind, cut = false, flat = false): SpeciesDef {
+  const def = makeWiggenDef(HEROES[kind].seed, kind === 'ancient' ? 'ancient' : 'mature');
+  return {
+    ...def, id: `wiggen3:${kind}${cut ? ':cut' : ''}${flat ? ':flat' : ''}`, name: `Wiggentree V3 — ${kind} hero${cut ? ' (cutaway)' : ''}`, status: 'new', variant: `V3 macrogeometry hero · ${kind}`,
+    summary: 'Macrogeometry-first hero: silhouette and mass targets, curvature-programmed limbs, envelopes with growth formations, basal mound, carved chamber.',
+    preset: `growWiggen3('${kind}')`, params: { generator: WIGGEN3_VERSION, ...Object.fromEntries(Object.entries(HEROES[kind]).filter(([, v]) => typeof v === 'number')) },
+    grow: () => growWiggen3(kind, { flat }), mesh: wiggen3Mesh(cut), crownR: HEROES[kind].crownW / 2, figure: [HEROES[kind].crownW * 0.45, HEROES[kind].crownW * 0.4],
+    poi: (sk) => { const w = (sk as unknown as { wiggen3: Wiggen3Info }).wiggen3; return { trunkY: Math.min(2, w.forkY * 0.3), trunkAz: 0.5, trunkDist: 3 + w.trunkR * 5, junction: [0, w.forkY, 0], junctionAz: 0.7, junctionEl: 0.2, junctionDist: 4 + w.trunkR * 5 }; },
+  };
+}
 export function wiggenFromId(id: string): SpeciesDef | null {
+  const v3 = /^wiggen3:(mature|ancient)(:cut)?(:flat)?$/.exec(id);
+  if (v3) return makeWiggen3Def(v3[1] as HeroKind, !!v3[2], !!v3[3]);
   const v2 = /^wiggen2:(\d+):(\w+)$/.exec(id);
   if (v2) { const a = /^\d+$/.test(v2[2]) ? +v2[2] : (v2[2] as WiggenStage); if (typeof a === 'string' && !(a in WIGGEN_STAGES)) return null; return makeWiggen2Def(+v2[1], a, id); }
   const p = parseWiggenId(id); if (!p) return null;

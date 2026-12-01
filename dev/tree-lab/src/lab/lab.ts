@@ -1,7 +1,7 @@
 // Lab controller: state (specimen or comparison, view, display mode, lighting, LOD), render loop (on demand, or
 // continuous in live mode), camera presets, standardized shots and review-sheet export. UI-agnostic: ui.ts binds the
 // DOM to it, and the headless capture script drives the same API through window.__lab.
-import { Viewer, viewProj, LIGHTS, MODES, KIND, MAT, matValue, type Mode, type FoliageRep, type Draw } from '../render/viewer.ts';
+import { Viewer, viewProj, orthoProj, LIGHTS, MODES, KIND, MAT, matValue, type Mode, type FoliageRep, type Draw } from '../render/viewer.ts';
 import { Impostors, IMP_ENC, IMP_BAKE_BIAS } from '../render/impostor.ts';
 import { unpackPos } from '../framework/foliage.ts';
 import { CameraController, FOV, type Box, type Preset, type V3 } from './camera.ts';
@@ -416,22 +416,24 @@ export class Lab {
   // ---------------------------------------------------------------- capture
   /** Render one standardized shot of the current subject offscreen (fixed size, protocol lighting and LOD). */
   shoot(view: View, mode: Mode, opts: Parameters<Lab['shootNow']>[2] = {}): Promise<Blob> { return this.exclusive(() => this.shootNow(view, mode, opts)); }
-  private async shootNow(view: View, mode: Mode, opts: { width?: number; height?: number; light?: string; lod?: number; common?: boolean; orbit?: { target: V3; az: number; el: number; dist: number }; overdraw?: (r: Record<string, number>) => void } = {}): Promise<Blob> {
+  private async shootNow(view: View, mode: Mode, opts: { width?: number; height?: number; light?: string; lod?: number; common?: boolean; orbit?: { target: V3; az: number; el: number; dist: number }; overdraw?: (r: Record<string, number>) => void; ortho?: number; props?: boolean } = {}): Promise<Blob> {
     const w = opts.width ?? PROTOCOL.width, h = opts.height ?? PROTOCOL.height;
     const keep = { mode: this.viewer.mode, light: this.viewer.light, lod: this.state.lod };
     this.hold++;
     this.viewer.mode = mode;
     this.viewer.light = LIGHTS.find((l) => l.id === (opts.light ?? PROTOCOL.light)) ?? keep.light;
     const lod = opts.lod ?? PROTOCOL.lod;
+    // review options: no figure or ranging pole (props: false); orthographic elevation (ortho: half-height, m)
+    if (opts.props === false) this.scene.props = false;
     this.scene.apply(lod);
     const o = opts.orbit ?? this.orbitFor(view, w / h, opts.common ?? true);
     const eye: V3 = [o.target[0] + Math.sin(o.az) * Math.cos(o.el) * o.dist, o.target[1] + Math.sin(o.el) * o.dist, o.target[2] + Math.cos(o.az) * Math.cos(o.el) * o.dist];
     try {
-      const vp = viewProj(eye, o.target, FOV, w / h, 0.05, 3000);
+      const vp = opts.ortho ? orthoProj(eye, o.target, opts.ortho, w / h, 0.05, 3000) : viewProj(eye, o.target, FOV, w / h, 0.05, 3000);
       if (opts.overdraw) opts.overdraw(await this.viewer.measureOverdraw(w, h, vp, eye));
       return await this.viewer.renderImage(w, h, vp, eye);
     } finally {
-      this.restoreLook(); this.scene.apply(keep.lod); this.hold--; this.invalidate();
+      this.scene.props = true; this.restoreLook(); this.scene.apply(keep.lod); this.hold--; this.invalidate();
     }
   }
   /** Small clay portrait of one specimen for the library (its own draw list; the scene is restored after). */
