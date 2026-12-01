@@ -5,7 +5,8 @@ const stats = {};
 for (const id of a.ids || ['wiggen']) {
   await lab.select(id, 'three'); lab.setFoliage(!!a.foliage); lab.setEnv(false);
   const b0 = lab.store.get(id).built, bb = b0.bounds, W = b0.diag.info;
-  const c = [(bb.min[0] + bb.max[0]) / 2, (bb.max[1]) * 0.5, (bb.min[2] + bb.max[2]) / 2], ext = Math.max(bb.max[1], bb.max[0] - bb.min[0], bb.max[2] - bb.min[2]);
+  // a.scale: one fixed frame for every id (true relative size across ages); otherwise framed on the specimen
+  const c = a.scale ? [0, a.scale * 0.42, 0] : [(bb.min[0] + bb.max[0]) / 2, (bb.max[1]) * 0.5, (bb.min[2] + bb.max[2]) / 2], ext = a.scale || Math.max(bb.max[1], bb.max[0] - bb.min[0], bb.max[2] - bb.min[2]);
   const VIEWS = { front: [0, 0.1, 2.1], side: [Math.PI / 2, 0.1, 2.1], rear: [Math.PI, 0.1, 2.1], three: [0.75, 0.22, 2.2], trunk: [0.5, 0.15, 0], roots: [0.9, 0.55, 0], crown: [2.3, 0.35, 1.3] };
   for (const v of a.views || ['three']) {
     const [az, el, k] = VIEWS[v];

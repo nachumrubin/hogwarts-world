@@ -128,3 +128,22 @@ dialog button { margin-top: 12px; padding: 6px 14px; border-radius: 7px; border:
   .top .brand small { display: none; }
   .cards { grid-template-columns: 1fr; }
 }
+
+/* Wiggentree generator */
+.wgen { display: grid; gap: 8px; }
+.wgen .row { margin: 0; }
+.wgen label { color: var(--dim); font-size: 12px; }
+.wgen input[type=number] { width: 86px; background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; color: var(--ink); font: 12px var(--m); }
+.wgen .seg5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+.wgen .seg5 button { border: 1px solid var(--line); background: var(--panel2); padding: 6px 2px; border-radius: 7px; color: var(--dim); font-size: 11px; }
+.wgen .seg5 button.on { border-color: var(--moss2); color: #fff; background: #1b2a23; }
+.wgen .sl { display: grid; grid-template-columns: 82px minmax(0, 1fr) 40px; align-items: center; gap: 6px; font-size: 11.5px; color: var(--dim); }
+.wgen .sl input { width: 100%; accent-color: var(--moss2); }
+.wgen .sl output { font: 11px var(--m); text-align: right; color: var(--ink); }
+.wgen .sl.set span { color: var(--amber); }
+.wgen details { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--panel2); }
+.wgen summary { cursor: pointer; color: var(--dim); font-size: 12px; }
+.wgen details > div { display: grid; gap: 6px; margin-top: 8px; }
+.wgen .ovs { display: flex; flex-wrap: wrap; gap: 4px; }
+.wgen .ovs button { border: 1px solid var(--amber); background: transparent; color: var(--amber); border-radius: 12px; padding: 2px 8px; font: 11px var(--m); }
+.wgen code { font: 10.5px var(--m); color: var(--mute); overflow-wrap: anywhere; }

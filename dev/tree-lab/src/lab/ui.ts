@@ -2,7 +2,8 @@
 // sets, display modes, camera presets, lighting, LOD, live telemetry, diagnostics, growth history, captures.
 import type { Lab, View } from './lab.ts';
 import { COMPARISONS, LIGHTS } from './lab.ts';
-import { SPECIES } from '../species/index.ts';
+import { SPECIES, parseWiggenId, wiggenId, WIGGEN_GENE_GROUPS } from '../species/index.ts';
+import { WIGGEN_ENV, WIGGEN_STAGES, deriveGenes, stageName, type WiggenEnv, type WiggenGenes, type WiggenStage } from '../species/wiggen.ts';
 import { download } from './capture.ts';
 import type { Mode } from '../render/viewer.ts';
 
@@ -28,7 +29,7 @@ export function bindUI(lab: Lab): void {
     cards.appendChild(c);
   }
   lab.store.onBuilt = (id) => {
-    const card = cards.querySelector(`[data-id="${id}"]`)!; const d = lab.store.get(id).built!.diag;
+    const card = cards.querySelector(`[data-id="${id}"]`); if (!card) return; const d = lab.store.get(id).built!.diag;
     card.querySelector('[data-meta]')!.textContent = `${d.height.toFixed(1)} m tall · ${d.crownWidth.toFixed(1)} m crown`;
     lab.thumbnail(id).then((b) => { const t = card.querySelector('.thumb') as HTMLElement; t.style.backgroundImage = `url(${URL.createObjectURL(b)})`; t.classList.remove('wait'); }).catch(console.error);
   };
@@ -179,6 +180,66 @@ export function bindUI(lab: Lab): void {
     cells.forEach((c, i) => (c.textContent = vals[i]));
     geo();
   };
-  lab.onState = sync;
+  const wsync = bindWiggen(lab, guard);
+  lab.onState = () => { sync(); wsync(); };
   $('adapter').textContent = lab.viewer.adapterName;
+}
+
+// ---- Wiggentree generator: every control rebuilds the id (seed, age, site, overrides) and selects it
+const SITE: [keyof WiggenEnv, string, number, number, number][] = [
+  ['moisture', 'Moisture', 0, 1, 0.05], ['soilDepth', 'Soil depth', 0, 1, 0.05], ['slope', 'Slope (rad)', 0, 0.6, 0.02], ['slopeDir', 'Downhill az', 0, 6.28, 0.1],
+  ['elevation', 'Elevation', 0, 1, 0.05], ['sun', 'Sunlight', 0, 1, 0.05], ['wind', 'Wind', 0, 1, 0.05], ['windDir', 'Wind az', 0, 6.28, 0.1], ['damage', 'Damage', 0, 1, 0.05],
+];
+function bindWiggen(lab: Lab, guard: (fn: () => Promise<unknown>) => Promise<void>): () => void {
+  const root = $('wgen');
+  let seed = 1, age: number | WiggenStage = 'mature', env: Partial<WiggenEnv> = {}, ov: Partial<WiggenGenes> = {};
+  root.innerHTML = `
+    <div class="row"><label>Seed</label><span><input type="number" id="wSeed" min="1" max="999999" value="1"> <button class="chip" id="wRand" title="Random seed">Randomize</button></span></div>
+    <div class="seg5" id="wStages">${Object.keys(WIGGEN_STAGES).map((k) => `<button data-st="${k}">${k}</button>`).join('')}</div>
+    <div class="sl"><span>Age</span><input type="range" id="wAge" min="1" max="600" step="1"><output id="wAgeO"></output></div>
+    <details id="wSite"><summary>Site &amp; environment</summary><div>${SITE.map(([k, l, a, b, st]) => `<div class="sl" data-k="${k}"><span>${l}</span><input type="range" min="${a}" max="${b}" step="${st}"><output></output></div>`).join('')}
+      <button class="chip" id="wSiteReset">Default site</button></div></details>
+    <details id="wGenes"><summary>Genetic overrides</summary><div>
+      <select id="wGene">${WIGGEN_GENE_GROUPS.map(([g, ks]) => `<optgroup label="${g}">${ks.map((k) => `<option>${k}</option>`).join('')}</optgroup>`).join('')}</select>
+      <div class="sl"><span id="wGeneSeed">seed: —</span><input type="number" id="wGeneV" step="0.01"><button class="chip" id="wGeneSet">Set</button></div>
+      <div class="ovs" id="wOvs"></div><button class="chip" id="wOvReset">Clear overrides</button></div></details>
+    <code id="wId"></code>`;
+  const seedI = $<HTMLInputElement>('wSeed'), ageI = $<HTMLInputElement>('wAge');
+  let timer = 0;
+  const grow = (now = false) => { clearTimeout(timer); const go = () => guard(() => lab.select(wiggenId(seed, age, env, ov), lab.state.view)); if (now) go(); else timer = window.setTimeout(go, 250); };
+  const years = () => (typeof age === 'number' ? age : WIGGEN_STAGES[age]);
+  const paint = () => {
+    seedI.value = String(seed);
+    root.querySelectorAll<HTMLElement>('[data-st]').forEach((b) => b.classList.toggle('on', b.dataset.st === age));
+    ageI.value = String(years()); $('wAgeO').textContent = `${years()} y`;
+    const site = { ...WIGGEN_ENV, ...env };
+    root.querySelectorAll<HTMLElement>('#wSite .sl').forEach((r) => { const k = r.dataset.k as keyof WiggenEnv; (r.querySelector('input') as HTMLInputElement).value = String(site[k]); r.querySelector('output')!.textContent = site[k].toFixed(2); r.classList.toggle('set', k in env); });
+    const g = deriveGenes(seed) as unknown as Record<string, number>, k = ($('wGene') as HTMLSelectElement).value;
+    $('wGeneSeed').textContent = `seed: ${(+g[k]).toFixed(3)}`;
+    if (document.activeElement !== $('wGeneV')) ($('wGeneV') as HTMLInputElement).value = String(+((ov as Record<string, number>)[k] ?? g[k]).toFixed(3));
+    $('wOvs').innerHTML = Object.entries(ov).map(([k, v]) => `<button data-ov="${k}" title="Remove override">${k} = ${(+v!).toFixed(3)} ×</button>`).join('');
+    $('wOvs').querySelectorAll<HTMLElement>('[data-ov]').forEach((b) => (b.onclick = () => { delete (ov as Record<string, number>)[b.dataset.ov!]; paint(); grow(true); }));
+    $('wId').textContent = `${wiggenId(seed, age, env, ov)} · ${stageName(years())}`;
+  };
+  seedI.onchange = () => { seed = Math.max(1, Math.min(999999, Math.round(+seedI.value) || 1)); paint(); grow(true); };
+  $('wRand').onclick = () => { seed = 1 + Math.floor(Math.random() * 99999); paint(); grow(true); };
+  root.querySelectorAll<HTMLElement>('[data-st]').forEach((b) => (b.onclick = () => { age = b.dataset.st as WiggenStage; paint(); grow(true); }));
+  ageI.oninput = () => { $('wAgeO').textContent = `${ageI.value} y`; };
+  ageI.onchange = () => { const a = +ageI.value; const st = (Object.entries(WIGGEN_STAGES).find(([, y]) => y === a)?.[0] as WiggenStage | undefined); age = st ?? a; paint(); grow(); };
+  root.querySelectorAll<HTMLElement>('#wSite .sl').forEach((r) => {
+    const i = r.querySelector('input') as HTMLInputElement, k = r.dataset.k as keyof WiggenEnv;
+    i.oninput = () => { r.querySelector('output')!.textContent = (+i.value).toFixed(2); };
+    i.onchange = () => { const v = +i.value; if (Math.abs(v - WIGGEN_ENV[k]) < 1e-6) delete env[k]; else env[k] = v; paint(); grow(); };
+  });
+  $('wSiteReset').onclick = () => { env = {}; paint(); grow(true); };
+  ($('wGene') as HTMLSelectElement).onchange = () => paint();
+  $('wGeneSet').onclick = () => { const k = ($('wGene') as HTMLSelectElement).value, v = +($('wGeneV') as HTMLInputElement).value; if (!Number.isFinite(v)) return; (ov as Record<string, number>)[k] = k === 'strands' ? Math.max(2, Math.min(7, Math.round(v))) : k === 'wrappers' || k === 'extraLimbs' ? Math.max(0, Math.round(v)) : v; paint(); grow(true); };
+  $('wOvReset').onclick = () => { ov = {}; paint(); grow(true); };
+  paint();
+  // selecting a Wiggentree elsewhere (library card, link) loads its parameters into the controls
+  return () => {
+    const s = lab.state; if (s.kind !== 'specimen') return;
+    const p = parseWiggenId(s.specimen); if (!p) return;
+    seed = p.seed; age = p.age; env = { ...p.env }; ov = { ...p.overrides }; paint();
+  };
 }

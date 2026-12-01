@@ -1,0 +1,61 @@
+// Wiggentree (Tree Lab): seed determinism, independent genetic streams, age stages, site response, id round-trip.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { deriveGenes, growWiggen, stageName, WIGGEN_STAGES } from '../dev/tree-lab/src/species/wiggen.ts';
+import { parseWiggenId, wiggenId, wiggenFromId } from '../dev/tree-lab/src/species/index.ts';
+
+const fingerprint = (seed: number, age?: number, env = {}, overrides = {}) => {
+  const { sk } = growWiggen({ seed, age, env, overrides });
+  let h = 0;
+  for (const n of sk.nodes) h = (h * 31 + Math.round(n.p[0] * 1e4) + 7 * Math.round(n.p[1] * 1e4) + 13 * Math.round(n.p[2] * 1e4) + Math.round(n.r * 1e5)) | 0;
+  return { h, n: sk.nodes.length, sk };
+};
+const height = (seed: number, age: number, env = {}) => Math.max(...growWiggen({ seed, age, env }).sk.nodes.map((n) => n.p[1]));
+
+test('Wiggentree: the same seed grows the same tree', () => {
+  for (const seed of [1, 7, 4242]) assert.deepEqual(fingerprint(seed).h, fingerprint(seed).h);
+  assert.notEqual(fingerprint(1).h, fingerprint(2).h);
+});
+
+test('Wiggentree: genetic streams are independent (an override changes only its own trait)', () => {
+  const a = deriveGenes(11), b = deriveGenes(12);
+  assert.notEqual(a.strands === b.strands && a.twist === b.twist && a.rootSpread === b.rootSpread, true);
+  // neighbouring seeds draw unrelated cord counts (stage A regression: correlated streams gave all 6s)
+  const counts = new Set(Array.from({ length: 12 }, (_, i) => deriveGenes(i + 1).strands));
+  assert.ok(counts.size >= 3, `cord counts ${[...counts]}`);
+  // overriding one gene leaves the derived profile otherwise untouched
+  const t = growWiggen({ seed: 11, overrides: { twist: 0.2 } }).info as { genes: Record<string, number> };
+  for (const k of ['height', 'strands', 'rootSpread', 'limbCurl', 'moss']) assert.equal(t.genes[k], (a as unknown as Record<string, number>)[k]);
+  assert.equal(t.genes.twist, 0.2);
+});
+
+test('Wiggentree: five stages grow in order, without NaN', () => {
+  const ks = Object.keys(WIGGEN_STAGES) as (keyof typeof WIGGEN_STAGES)[];
+  for (const seed of [1, 3, 5]) {
+    const R = ks.map((k) => (growWiggen({ seed, age: WIGGEN_STAGES[k] }).info as { trunkR: number }).trunkR);
+    for (let i = 1; i < R.length; i++) assert.ok(R[i] > R[i - 1], `seed ${seed}: girth ${R}`);
+    const H = ks.map((k) => height(seed, WIGGEN_STAGES[k]));
+    for (let i = 1; i < 4; i++) assert.ok(H[i] > H[i - 1], `seed ${seed}: height ${H}`);
+    for (const k of ks) for (const n of growWiggen({ seed, age: WIGGEN_STAGES[k] }).sk.nodes) assert.ok(Number.isFinite(n.r) && n.p.every(Number.isFinite));
+  }
+  assert.equal(stageName(8), 'sapling'); assert.equal(stageName(90), 'mature'); assert.equal(stageName(600), 'ancient'); assert.equal(stageName(100), 'mature');
+});
+
+test('Wiggentree: site responses (shade reaches up, uplands stunt, storms break limbs)', () => {
+  assert.ok(height(1, 90, { sun: 0.15 }) > height(1, 90));
+  assert.ok(height(1, 90, { elevation: 1 }) < height(1, 90));
+  assert.ok(height(1, 90, { moisture: 1, soilDepth: 1 }) > height(1, 90, { moisture: 0.1, soilDepth: 0.05 }));
+  const broken = (d: number) => (growWiggen({ seed: 1, age: 220, env: { damage: d } }).info as { broken: number }).broken;
+  assert.equal(broken(0), 0); assert.ok(broken(1) > 0);
+});
+
+test('Wiggentree: ids carry seed, age, site and overrides', () => {
+  assert.equal(wiggenId(1), 'wiggen');
+  const id = wiggenId(42, 'old', { sun: 0.3 }, { twist: 0.5 });
+  assert.equal(id, 'wiggen:42:old:sun=0.3,twist=0.5');
+  assert.deepEqual(parseWiggenId(id), { seed: 42, age: 'old', env: { sun: 0.3 }, overrides: { twist: 0.5 } });
+  assert.equal(parseWiggenId('wiggen:3:150')!.age, 150);
+  assert.equal(parseWiggenId('wiggen:3:old:bogus=1'), null);
+  assert.equal(parseWiggenId('wiggen:3:elderly'), null);
+  assert.equal(wiggenFromId(id)!.id, id);
+});

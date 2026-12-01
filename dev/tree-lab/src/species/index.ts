@@ -10,7 +10,7 @@ import { type V3, fbm3, noise3, groundAt } from '../framework/math.ts';
 import { growOak, oakBark, OAK, OAK_A, OAK_B, OAK_C, type OakConfig } from './oak.ts';
 import { growPine, pineBark, PINE } from './pine.ts';
 import { growBirch, birchBark, BIRCH } from './birch.ts';
-import { growWiggen, wiggenBark, WIGGEN, WIGGEN_STAGES, type WiggenInfo, type WiggenStage } from './wiggen.ts';
+import { WIGGEN, WIGGEN_ENV, WIGGEN_STAGES, deriveGenes, growWiggen, stageName, type WiggenEnv, type WiggenGenes, type WiggenInfo, type WiggenStage, wiggenBark } from './wiggen.ts';
 import type { FoliageSpec } from '../framework/foliage.ts';
 
 // ---- summer foliage (framework/foliage.ts). Texture layers: sprites 0 oak, 1 birch, 2 pine; cards 3 oak, 4 birch, 5 pine.
@@ -119,27 +119,63 @@ const wiggenMesh = (sk: Skeleton, chains: Chain[], lod: LodSpec, out: MeshOut) =
   fuse(sk, o, out);
   meshChains(sk, chains, lod, o.bark, out, { startCut: (c) => starts.get(c) ?? 0 });
 };
-/** A Wiggentree specimen: seed and age (years or a stage name). Ids: 'wiggen' (seed 1, mature), 'wiggen:<seed>',
- *  'wiggen:<seed>:<stage|years>'. */
-export function makeWiggenDef(seed = WIGGEN.seed, age: number | WiggenStage = 'mature', id?: string): SpeciesDef {
+/** A Wiggentree specimen: seed, age (years or a stage name), and optional site and gene overrides. Ids: 'wiggen'
+ *  (seed 1, mature), 'wiggen:<seed>', 'wiggen:<seed>:<stage|years>', 'wiggen:<seed>:<stage|years>:<key=value,…>'
+ *  where a key is an environment field (moisture, sun, …) or a numeric gene (twist, limbDroop, …). The id fixes the
+ *  tree completely, so the worker, the cache and a shared link all agree. */
+export function wiggenId(seed: number, age: number | WiggenStage = 'mature', env: Partial<WiggenEnv> = {}, overrides: Partial<WiggenGenes> = {}): string {
+  const kv = [...Object.entries(env), ...Object.entries(overrides)].filter(([, v]) => typeof v === 'number').map(([k, v]) => `${k}=${+(v as number).toFixed(3)}`);
+  if (!kv.length && seed === WIGGEN.seed && age === 'mature') return 'wiggen';
+  return `wiggen:${seed}:${age}${kv.length ? ':' + kv.join(',') : ''}`;
+}
+const GENE_GROUPS: [string, (keyof WiggenGenes)[]][] = [
+  ['proportions', ['height', 'girth', 'slenderness', 'crownWidth', 'crownHeight', 'asymmetry']],
+  ['trunk', ['twist', 'twistDir', 'twistFreq', 'curvature', 'lean', 'irregularity']],
+  ['strands', ['strands', 'separation', 'convergence', 'wrappers', 'wrapPitch', 'grooveDepth']],
+  ['limbs', ['forkHeight', 'extraLimbs', 'limbRise', 'limbLength', 'limbCurl', 'limbDroop', 'limbUpturn']],
+  ['branches', ['branchDensity', 'branchAngle', 'branchDroop', 'branchLength', 'tertiary']],
+  ['roots', ['rootsPerStrand', 'rootSpread', 'rootThickness', 'rootCurl', 'rootBranching', 'rootIntertwine', 'rootExposure', 'rootArches']],
+  ['bark · foliage (Stage C)', ['barkGroove', 'barkRough', 'knots', 'leafSize', 'leafDensity', 'leafDroop']],
+  ['growth · ageing', ['growthRate', 'vigor', 'limbLoss', 'decay', 'hollowTendency', 'scars']],
+  ['surface (Stage C)', ['moss', 'lichen']],
+];
+export { GENE_GROUPS as WIGGEN_GENE_GROUPS };
+export function makeWiggenDef(seed = WIGGEN.seed, age: number | WiggenStage = 'mature', id?: string, env: Partial<WiggenEnv> = {}, overrides: Partial<WiggenGenes> = {}): SpeciesDef {
   const years = typeof age === 'number' ? age : WIGGEN_STAGES[age];
-  const stageName = typeof age === 'number' ? `${age} years` : age;
+  const stageLabel = typeof age === 'number' ? `${age} years (${stageName(age)})` : age;
+  const genes = { ...deriveGenes(seed), ...overrides };
+  const site = { ...WIGGEN_ENV, ...env };
+  const nOv = Object.keys(overrides).length, nEnv = Object.keys(env).length;
+  const params: Record<string, string | number> = { 'growth model': 'seed → genetic profile (12 independent streams) → age and site development → fused strands, serpentine limbs, arching roots', seed, age: `${years} years · ${stageName(years)}` };
+  for (const [k, v] of Object.entries(site)) params[`site · ${k}${k in env ? ' *' : ''}`] = +(v as number).toFixed(2);
+  for (const [grp, keys] of GENE_GROUPS) for (const k of keys) params[`${grp} · ${k}${k in overrides ? ' *' : ''}`] = +(genes[k] as number).toFixed(3);
   return {
-    id: id ?? (seed === WIGGEN.seed && age === 'mature' ? 'wiggen' : `wiggen:${seed}:${age}`), species: 'Wiggentree', latin: WIGGEN.latin, variant: `Seed ${seed} · ${stageName}`,
+    id: id ?? wiggenId(seed, age, env, overrides), species: 'Wiggentree', latin: WIGGEN.latin,
+    variant: `Seed ${seed} · ${stageLabel}${nEnv ? ' · custom site' : ''}${nOv ? ` · ${nOv} override${nOv > 1 ? 's' : ''}` : ''}`,
     name: `Wiggentree — seed ${seed}`, status: 'new', material: 'oak',
     summary: 'Magical species, fully procedural from a seed: intertwined spiralling trunk of fused wood strands, serpentine limbs, exposed twisted roots.',
-    seed, preset: `growWiggen(seed ${seed}, ${stageName})`, crownR: 8, figure: [2.5, 7.5],
-    params: { 'growth model': 'seed-defined genetic profile → age and site development → fused strands, serpentine limbs, arching roots', seed, age: years },
-    grow: () => growWiggen({ seed, age: years }), bark: wiggenBark as BarkFn, foliage: WIGGEN_LEAVES, mesh: wiggenMesh,
+    seed, preset: `growWiggen(seed ${seed}, ${stageLabel})`, crownR: 8, figure: [2.5, 7.5], params,
+    grow: () => growWiggen({ seed, age: years, env, overrides }), bark: wiggenBark as BarkFn, foliage: WIGGEN_LEAVES, mesh: wiggenMesh,
     poi: (sk) => { const w = (sk as unknown as { wiggen: WiggenInfo }).wiggen; return { trunkY: Math.min(1.6, w.forkY * 0.4), trunkAz: 0.5, trunkDist: 2.5 + w.trunkR * 7, junction: [0, w.forkY, 0], junctionAz: 0.7, junctionEl: 0.2, junctionDist: 3 + w.trunkR * 6 }; },
   };
 }
-export function wiggenFromId(id: string): SpeciesDef | null {
-  if (id === 'wiggen') return makeWiggenDef();
-  const m = /^wiggen:(\d+)(?::(\w+))?$/.exec(id); if (!m) return null;
+export function parseWiggenId(id: string): { seed: number; age: number | WiggenStage; env: Partial<WiggenEnv>; overrides: Partial<WiggenGenes> } | null {
+  if (id === 'wiggen') return { seed: WIGGEN.seed, age: 'mature', env: {}, overrides: {} };
+  const m = /^wiggen:(\d+)(?::(\w+))?(?::([\w=.,-]+))?$/.exec(id); if (!m) return null;
   const a = m[2]; const age = !a ? 'mature' : /^\d+$/.test(a) ? +a : (a as WiggenStage);
   if (typeof age === 'string' && !(age in WIGGEN_STAGES)) return null;
-  return makeWiggenDef(+m[1], age, id);
+  const env: Record<string, number> = {}, overrides: Record<string, number> = {};
+  const genes = deriveGenes(1) as unknown as Record<string, unknown>;
+  for (const kv of (m[3] ?? '').split(',').filter(Boolean)) {
+    const [k, v] = kv.split('='); const x = Number(v);
+    if (!Number.isFinite(x)) return null;
+    if (k in WIGGEN_ENV) env[k] = x; else if (typeof genes[k] === 'number') overrides[k] = x; else return null;
+  }
+  return { seed: +m[1], age, env, overrides };
+}
+export function wiggenFromId(id: string): SpeciesDef | null {
+  const p = parseWiggenId(id); if (!p) return null;
+  return makeWiggenDef(p.seed, p.age, id, p.env, p.overrides);
 }
 
 export const SPECIES: SpeciesDef[] = [
