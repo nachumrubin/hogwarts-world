@@ -92,9 +92,9 @@ export function deriveGenes(seed: number): WiggenGenes {
     strands, strandWeights: raw.map((x) => x / tot), separation: S.range(0.42, 0.72), convergence: S.range(0.25, 0.55),
     wrappers: Math.floor(S() * 2.6), wrapPitch: S.range(1.6, 2.6), grooveDepth: S.range(0.25, 0.6),
     forkHeight: L.range(0.32, 0.5), extraLimbs: 1 + Math.floor(L() * 3.5), limbRise: L.range(0.25, 0.8),
-    limbLength: L.range(0.75, 1.15), limbCurl: L.range(0.9, 1.8), limbCurlFreq: L.range(0.18, 0.32), limbDroop: L.range(0.35, 0.8), limbUpturn: L.range(0.2, 0.7),
-    branchDensity: B.range(0.9, 1.6), branchAngle: B.range(0.6, 1.05), branchDroop: B.range(0.6, 1.3), branchLength: B.range(0.4, 0.65), tertiary: B.range(0.4, 1),
-    rootsPerStrand: R.range(1.4, 2.6), rootSpread: R.range(4.5, 7.5), rootThickness: R.range(0.55, 0.8), rootCurl: R.range(0.25, 0.7),
+    limbLength: L.range(0.95, 1.35), limbCurl: L.range(1.3, 2.3), limbCurlFreq: L.range(0.18, 0.32), limbDroop: L.range(0.55, 1.0), limbUpturn: L.range(0.1, 0.4),
+    branchDensity: B.range(0.75, 1.15), branchAngle: B.range(0.6, 1.05), branchDroop: B.range(0.6, 1.3), branchLength: B.range(0.5, 0.8), tertiary: B.range(0.25, 0.6),
+    rootsPerStrand: R.range(1.4, 2.6), rootSpread: R.range(4.5, 7.5), rootThickness: R.range(0.55, 0.8), rootCurl: R.range(0.4, 0.85),
     rootBranching: R.range(0.3, 0.9), rootIntertwine: R.range(0.2, 0.7), rootExposure: R.range(0.6, 1.0), rootArches: R.range(0.2, 0.8),
     barkHue: K.range(-1, 1), barkGroove: K.range(0.5, 1), barkRough: K.range(0.6, 1), knots: K.range(0.3, 1), barkOffset: K.range(0, 100),
     leafSize: F.range(0.8, 1.2), leafDensity: F.range(0.5, 0.9), leafCluster: F.range(0.3, 0.8), leafDroop: F.range(0.6, 1), leafHue: F.range(-1, 1),
@@ -155,7 +155,7 @@ export function growWiggen(o: WiggenInput): { sk: Skeleton; info: Record<string,
   const strands: Strand[] = [];
   // cord layout on a ring of n cords: neighbours overlap by ~20 % of a diameter (κ = 0.8), so the outer radius Rt
   // fixes the cord radius rc = Rt / (1 + κ / sin(π/n)) and the ring radius ρ = κ rc / sin(π/n)
-  const sinN = Math.sin(Math.PI / g.strands), rc = Rt / (1 + 0.8 / sinN), ringR = (0.8 * rc) / sinN;
+  const sinN = Math.sin(Math.PI / g.strands), rc = Rt / (1 + 0.9 / sinN), ringR = (0.9 * rc) / sinN;
   // each cord winds at its own rate (cords overtake and cross each other: intertwining) and breathes in and out
   const pitchOf = Array.from({ length: g.strands + g.wrappers }, () => 1 + sS.range(-0.15, 0.15) * (0.4 + g.irregularity));
   const strandPoint = (i: number, th0: number, u: number, wrap: boolean, rr: number): V3 => {
@@ -219,7 +219,7 @@ export function growWiggen(o: WiggenInput): { sk: Skeleton; info: Record<string,
       if (p[1] < 0.7 && order <= 2) { d = norm([d[0], Math.max(d[1], 0.25), d[2]]); p[1] = Math.max(p[1], 0.7); }
       if (p[1] < 0.3) break;
       const n = sk.add(m, p, order);
-      n.r = Math.max(0.006, r0 * (order === 1 ? 1 - 0.85 * Math.pow(t, 0.8) : Math.pow(1 - t * 0.92, 0.85)));
+      n.r = Math.max(0.006, r0 * (order === 1 ? 1 - 0.8 * Math.pow(t, 1.25) : order === 2 ? 1 - 0.85 * Math.pow(t, 0.95) : Math.pow(1 - t * 0.92, 0.85)));
       nodes.push(n); m = n;
     }
     limbsOut.push(nodes);
@@ -237,9 +237,9 @@ export function growWiggen(o: WiggenInput): { sk: Skeleton; info: Record<string,
       cd = norm(add(cd, [0, -0.25 * g.branchDroop * (order === 1 ? 0.6 : 1), 0]));
       const remain = (nodes.length - k) * seg;
       const cL = Math.max(0.5, remain * g.branchLength * br.range(0.7, 1.3) + (order === 1 ? crownR * 0.15 : 0));
-      const cr = n.r * br.range(0.45, 0.7);
-      if (cr > 0.008) growLimb(n, cd, cL, cr, order + 1, seedK * 31 + (idx++) + 7, droopK * g.branchDroop * 1.15);
-      k += Math.max(2, Math.round(br.range(0.7, 1.4) * (order === 1 ? 1.6 : 1.0) / g.branchDensity / seg));
+      const cr = n.r * (order === 1 ? br.range(0.5, 0.75) : br.range(0.4, 0.6));
+      if (cr > Math.max(0.018, Rt * 0.03)) growLimb(n, cd, cL, cr, order + 1, seedK * 31 + (idx++) + 7, droopK * g.branchDroop * 1.15);
+      k += Math.max(2, Math.round(br.range(0.7, 1.4) * (order === 1 ? 2.0 : 1.5) / g.branchDensity / seg));
     }
   };
 
@@ -282,23 +282,24 @@ export function growWiggen(o: WiggenInput): { sk: Skeleton; info: Record<string,
     const rr = rng(streamSeed(o.seed, 9000 + k0));
     const segs = Math.max(5, Math.round(L / 0.22));
     let dx = Math.cos(az), dz = Math.sin(az), x = from.p[0], z = from.p[2];
-    const arch0 = rr.range(0.15, 0.55), archW = rr.range(0.12, 0.22), arch = rr() < g.rootArches ? rr.range(0.5, 1) : 0;
+    const arch0 = rr.range(0.22, 0.45), archW = rr.range(0.1, 0.18), arch = rr() < Math.max(0.6, g.rootArches) ? rr.range(0.7, 1.2) : 0.3;
+    const arch1 = rr.range(0.5, 0.75), arch1A = rr() < 0.55 ? rr.range(0.4, 0.9) : 0, sway = rr.range(0.6, 1.4) * (rr() < 0.5 ? -1 : 1);
     const ph = rr.range(0, 40);
     let m = from; const nodes: TNode[] = [];
     for (let k = 1; k <= segs; k++) {
       const s = k / segs;
       // meander (twist) and a pull towards neighbours' paths (intertwining)
-      const turn = g.rootCurl * 0.9 * noise3(s * 3.1, ph, 0.4, nz + 31) + g.rootIntertwine * 0.5 * Math.sin(s * 7 + ph);
-      const c = Math.cos(turn * 0.22), sn = Math.sin(turn * 0.22);
+      const turn = g.rootCurl * 1.2 * noise3(s * 3.4, ph, 0.4, nz + 31) + (0.3 + g.rootIntertwine) * 0.45 * sway * Math.sin(s * 6 + ph);
+      const c = Math.cos(turn * 0.24), sn = Math.sin(turn * 0.24);
       [dx, dz] = [dx * c - dz * sn, dx * sn + dz * c];
       const step = L / segs; x += dx * step; z += dz * step;
-      const r = 0.02 + (r0 - 0.02) * Math.pow(1 - s, 1.35);
+      const r = 0.025 + (r0 - 0.025) * Math.pow(1 - s, depth ? 1.2 : 0.95);
       // exposed crest near the trunk, an arch lifting clear of the ground, then diving
       // most of the root shows: its centre near ground level (higher with exposure) until it dives near its end; an
       // arch lifts a stretch clear of the ground
-      const crest = r * (0.1 + 0.55 * expo) * (1 - smooth(0.45, 0.95, s));
-      const lift = arch * Math.exp(-Math.pow((s - arch0) / archW, 2)) * (r * 1.2 + 0.08);
-      const dive = r * 1.6 * smooth(0.55, 1, s) + 0.12 * s;
+      const crest = r * (0.2 + 0.5 * expo) * (1 - smooth(0.5, 0.9, s));
+      const lift = arch * Math.exp(-Math.pow((s - arch0) / archW, 2)) * (r * 1.8 + 0.14) + arch1A * Math.exp(-Math.pow((s - arch1) / (archW * 0.8), 2)) * (r * 1.5 + 0.08);
+      const dive = r * 2.2 * smooth(0.6, 1, s) + 0.15 * smooth(0.5, 1, s);
       const yy = ground(x, z) + crest + lift - dive + (k === 1 ? 0.12 : 0);
       const n = sk.add(m, [x, yy, z], -1); n.root = true; n.r = r; nodes.push(n); m = n;
     }
@@ -307,7 +308,7 @@ export function growWiggen(o: WiggenInput): { sk: Skeleton; info: Record<string,
       const nb = Math.round(g.rootBranching * 2.4 * rr());
       for (let b = 0; b < nb; b++) {
         const kk = Math.floor(segs * rr.range(0.2, 0.6)); const n = nodes[kk];
-        growRoot(n, az + (rr() < 0.5 ? -1 : 1) * rr.range(0.4, 0.9), L * rr.range(0.35, 0.6), n.r * rr.range(0.5, 0.75), depth + 1, k0 * 13 + b + 1);
+        growRoot(n, az + (rr() < 0.5 ? -1 : 1) * rr.range(0.35, 1.0), L * rr.range(0.35, 0.7), n.r * rr.range(0.55, 0.8), depth + 1, k0 * 13 + b + 1);
       }
     }
   };
@@ -318,8 +319,8 @@ export function growWiggen(o: WiggenInput): { sk: Skeleton; info: Record<string,
     const nRoots = Math.max(1, Math.round(g.rootsPerStrand * (0.7 + 0.6 * sR()) * (0.5 + 0.5 * st.limbs)));
     for (let j = 0; j < nRoots; j++) {
       const az = s.theta0 + (j - (nRoots - 1) / 2) * sR.range(0.45, 0.85) + sR.range(-0.25, 0.25);
-      const L = Rt * g.rootSpread * sR.range(0.7, 1.25) * (0.7 + 0.5 * (1 - env.soilDepth)) + 0.6;
-      growRoot(base, az, L, base.r * g.rootThickness * sR.range(0.75, 1.05), 0, rootId++);
+      const L = Rt * g.rootSpread * sR.range(0.5, 1.4) * (0.7 + 0.5 * (1 - env.soilDepth)) + 0.6;
+      growRoot(base, az, L, Math.min(base.r * g.rootThickness, Rt * 0.3) * sR.range(0.7, 1.0), 0, rootId++);
     }
   }
 

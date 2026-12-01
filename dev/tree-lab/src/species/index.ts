@@ -114,7 +114,7 @@ const wiggenMesh = (sk: Skeleton, chains: Chain[], lod: LodSpec, out: MeshOut) =
   const li = lod.step < 2 ? 0 : lod.step < 4 ? 1 : 2;
   const cells = [0.05, 0.11];
   if (li >= cells.length) { meshChains(sk, chains, lod, wiggenBark as BarkFn, out); return; }
-  const o: FusionOpts = { min: w.region.min, max: w.region.max, cell: cells[li] * Math.max(0.6, Math.min(1.4, w.trunkR / 0.6)), minR: Math.max(0.05, w.trunkR * 0.16), bark: wiggenBark as BarkFn, blend: 0.34 - 0.24 * w.genes.grooveDepth, ground: groundAt, flare: { top: 0.6, depth: 0.5, steps: 6, slope: 0.15 } };
+  const o: FusionOpts = { min: w.region.min, max: w.region.max, cell: cells[li] * Math.max(0.6, Math.min(1.4, w.trunkR / 0.6)), minR: Math.max(0.05, w.trunkR * 0.16), bark: wiggenBark as BarkFn, blend: 0.3 - 0.2 * w.genes.grooveDepth, seqSpan: 40, seqBlend: 0.06, ground: groundAt, flare: { top: 0.35, depth: 0.25, steps: 4, slope: 0.1 } };
   const starts = tubeStarts(chains, o, FUSE_OVERLAP);
   fuse(sk, o, out);
   meshChains(sk, chains, lod, o.bark, out, { startCut: (c) => starts.get(c) ?? 0 });
@@ -128,7 +128,7 @@ export function makeWiggenDef(seed = WIGGEN.seed, age: number | WiggenStage = 'm
     id: id ?? (seed === WIGGEN.seed && age === 'mature' ? 'wiggen' : `wiggen:${seed}:${age}`), species: 'Wiggentree', latin: WIGGEN.latin, variant: `Seed ${seed} · ${stageName}`,
     name: `Wiggentree — seed ${seed}`, status: 'new', material: 'oak',
     summary: 'Magical species, fully procedural from a seed: intertwined spiralling trunk of fused wood strands, serpentine limbs, exposed twisted roots.',
-    seed, preset: `growWiggen(seed ${seed}, ${stageName})`, crownR: 8, figure: [4.5, 3.5],
+    seed, preset: `growWiggen(seed ${seed}, ${stageName})`, crownR: 8, figure: [2.5, 7.5],
     params: { 'growth model': 'seed-defined genetic profile → age and site development → fused strands, serpentine limbs, arching roots', seed, age: years },
     grow: () => growWiggen({ seed, age: years }), bark: wiggenBark as BarkFn, foliage: WIGGEN_LEAVES, mesh: wiggenMesh,
     poi: (sk) => { const w = (sk as unknown as { wiggen: WiggenInfo }).wiggen; return { trunkY: Math.min(1.6, w.forkY * 0.4), trunkAz: 0.5, trunkDist: 2.5 + w.trunkR * 7, junction: [0, w.forkY, 0], junctionAz: 0.7, junctionEl: 0.2, junctionDist: 3 + w.trunkR * 6 }; },

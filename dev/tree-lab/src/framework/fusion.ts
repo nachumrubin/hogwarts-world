@@ -15,6 +15,9 @@ export interface FusionOpts {
   bark: BarkFn | null;
   /** smooth-union radius as a fraction of the thinner capsule's radius */
   blend: number;
+  /** same-chain joints closer than this many segments blend lightly (default 4); `seqBlend` is that blend (default 0.12) */
+  seqSpan?: number;
+  seqBlend?: number;
   /** optional carve: signed distance of the removed volume (negative inside), given the uncarved distance */
   carve?: (p: V3, d: number) => number;
   /** optional ground height (tree-local): faces lying wholly more than 10 cm below it are never visible and are
@@ -62,7 +65,7 @@ export function fuse(sk: Skeleton, o: FusionOpts, out: MeshOut): { triangles: nu
       lo: [Math.min(p.p[0], n.p[0]) - R, Math.min(p.p[1], n.p[1]) - R, Math.min(p.p[2], n.p[2]) - R],
       hi: [Math.max(p.p[0], n.p[0]) + R, Math.max(p.p[1], n.p[1]) + R, Math.max(p.p[2], n.p[2]) + R] });
   }
-  const s = o.cell;
+  const s = o.cell, seqSpan = o.seqSpan ?? 4, seqBlend = o.seqBlend ?? 0.12;
   const nx = Math.ceil((o.max[0] - o.min[0]) / s) + 1, ny = Math.ceil((o.max[1] - o.min[1]) / s) + 1, nz = Math.ceil((o.max[2] - o.min[2]) / s) + 1;
   const B = 8; // coarse block = B cells
   const bx = Math.ceil(nx / B), by = Math.ceil(ny / B), bz = Math.ceil(nz / B);
@@ -117,9 +120,9 @@ export function fuse(sk: Skeleton, o: FusionOpts, out: MeshOut): { triangles: nu
         // Segments of one branch (up to four joints apart: on a thick stem those reach each other) join with a light
         // blend (0.12 r): the full blend inflated a straight stem in rings (and made it fatter than the tube that
         // continues it); a plain minimum left a crease at every joint.
-        const seq = best !== null && c.chain === best.chain && Math.abs(c.at - best.at) <= 4;
+        const seq = best !== null && c.chain === best.chain && Math.abs(c.at - best.at) <= seqSpan;
         const rr = Math.min(c.ra + (c.rb - c.ra) * q.t, best ? best.ra : 1e9);
-        const k = (seq ? 0.12 : o.blend) * rr + 1e-4;
+        const k = (seq ? seqBlend : o.blend) * rr + 1e-4;
         const h = clamp(0.5 + 0.5 * (q.d - d) / k, 0, 1);
         const nd = d > 1e8 ? q.d : q.d * (1 - h) + d * h - k * h * (1 - h);
         if (q.d < dPlain) { best = c; bt = q.t; dPlain = q.d; }
