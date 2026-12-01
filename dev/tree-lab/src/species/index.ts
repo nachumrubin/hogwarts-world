@@ -10,7 +10,7 @@ import { type V3, fbm3, noise3, groundAt } from '../framework/math.ts';
 import { growOak, oakBark, OAK, OAK_A, OAK_B, OAK_C, type OakConfig } from './oak.ts';
 import { growPine, pineBark, PINE } from './pine.ts';
 import { growBirch, birchBark, BIRCH } from './birch.ts';
-import { WIGGEN, WIGGEN_ENV, WIGGEN_STAGES, deriveGenes, growWiggen, stageName, type WiggenEnv, type WiggenGenes, type WiggenInfo, type WiggenStage, wiggenBark } from './wiggen.ts';
+import { WIGGEN, WIGGEN_ENV, WIGGEN_STAGES, deriveGenes, growWiggen, stageName, wiggenHollowCarve, type WiggenEnv, type WiggenGenes, type WiggenInfo, type WiggenStage, wiggenBark } from './wiggen.ts';
 import type { FoliageSpec } from '../framework/foliage.ts';
 
 // ---- summer foliage (framework/foliage.ts). Texture layers: sprites 0 oak, 1 birch, 2 pine; cards 3 oak, 4 birch, 5 pine.
@@ -123,11 +123,12 @@ const wiggenMesh = (sk: Skeleton, chains: Chain[], lod: LodSpec, out: MeshOut) =
   const li = lod.step < 2 ? 0 : lod.step < 4 ? 1 : 2;
   const cells = [0.05, 0.11];
   if (li >= cells.length) { meshChains(sk, chains, lod, wiggenBark as BarkFn, out); return; }
-  const o: FusionOpts = { min: w.region.min, max: w.region.max, cell: cells[li] * Math.max(0.6, Math.min(1.4, w.trunkR / 0.6)), minR: Math.max(0.05, w.trunkR * 0.16), bark: wiggenBark as BarkFn, blend: 0.3 - 0.2 * w.genes.grooveDepth, seqSpan: 40, seqBlend: 0.06, ground: groundAt, flare: { top: 0.35, depth: 0.25, steps: 4, slope: 0.1 } };
+  const o: FusionOpts = { min: w.region.min, max: w.region.max, cell: cells[li] * Math.max(0.6, Math.min(1.4, w.trunkR / 0.6)), minR: Math.max(0.05, w.trunkR * 0.16), bark: wiggenBark as BarkFn, blend: 0.3 - 0.2 * w.genes.grooveDepth, seqSpan: 40, seqBlend: 0.06, ground: groundAt, flare: { top: 0.35, depth: 0.25, steps: 4, slope: 0.1 }, carve: w.hollow ? wiggenHollowCarve(w.hollow) : undefined };
   const starts = tubeStarts(chains, o, FUSE_OVERLAP);
   fuse(sk, o, out);
   meshChains(sk, chains, lod, o.bark, out, { startCut: (c) => starts.get(c) ?? 0 });
 };
+const smooth01 = (x: number, a: number, b: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 /** A Wiggentree specimen: seed, age (years or a stage name), and optional site and gene overrides. Ids: 'wiggen'
  *  (seed 1, mature), 'wiggen:<seed>', 'wiggen:<seed>:<stage|years>', 'wiggen:<seed>:<stage|years>:<key=value,…>'
  *  where a key is an environment field (moisture, sun, …) or a numeric gene (twist, limbDroop, …). The id fixes the
@@ -161,7 +162,7 @@ export function makeWiggenDef(seed = WIGGEN.seed, age: number | WiggenStage = 'm
   return {
     id: id ?? wiggenId(seed, age, env, overrides), species: 'Wiggentree', latin: WIGGEN.latin,
     variant: `Seed ${seed} · ${stageLabel}${nEnv ? ' · custom site' : ''}${nOv ? ` · ${nOv} override${nOv > 1 ? 's' : ''}` : ''}`,
-    name: `Wiggentree — seed ${seed}`, status: 'new', material: 'wiggen', matTune: genes.moss * (0.7 + 0.3 * (site.moisture ?? 0.6)),
+    name: `Wiggentree — seed ${seed}`, status: 'new', material: 'wiggen', matTune: Math.min(0.99, genes.moss * (0.7 + 0.3 * (site.moisture ?? 0.6)) + 0.35 * smooth01(years, 150, 450)),
     summary: 'Magical species, fully procedural from a seed: intertwined spiralling trunk of fused wood strands, serpentine limbs, exposed twisted roots.',
     seed, preset: `growWiggen(seed ${seed}, ${stageLabel})`, crownR: 8, figure: [2.5, 7.5], params,
     grow: () => growWiggen({ seed, age: years, env, overrides }), bark: wiggenBark as BarkFn, foliage: { ...WIGGEN_LEAVES, seed: 61 + seed, density: 1, droop: 0.75 + 0.25 * genes.leafDroop,
