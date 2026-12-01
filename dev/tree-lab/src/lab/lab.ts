@@ -1,7 +1,7 @@
 // Lab controller: state (specimen or comparison, view, display mode, lighting, LOD), render loop (on demand, or
 // continuous in live mode), camera presets, standardized shots and review-sheet export. UI-agnostic: ui.ts binds the
 // DOM to it, and the headless capture script drives the same API through window.__lab.
-import { Viewer, viewProj, LIGHTS, MODES, KIND, MAT, type Mode, type FoliageRep, type Draw } from '../render/viewer.ts';
+import { Viewer, viewProj, LIGHTS, MODES, KIND, MAT, matValue, type Mode, type FoliageRep, type Draw } from '../render/viewer.ts';
 import { Impostors, IMP_ENC, IMP_BAKE_BIAS } from '../render/impostor.ts';
 import { unpackPos } from '../framework/foliage.ts';
 import { CameraController, FOV, type Box, type Preset, type V3 } from './camera.ts';
@@ -130,7 +130,7 @@ export class Lab {
       this.onStatus(`Baking impostor: ${this.store.get(id).def.name}…`, true);
       await this.exclusive(async () => {
         const src = this.impostorSource[id] ?? 1;
-        const draws: Draw[] = [{ mesh: this.store.gpu(this.viewer, id, src), offset: [0, 0, 0], kind: KIND.tree, mat: MAT[e.def.material], foliage: this.store.foliage(this.viewer, id, src, 'hybrid'), yaw: 0 }];
+        const draws: Draw[] = [{ mesh: this.store.gpu(this.viewer, id, src), offset: [0, 0, 0], kind: KIND.tree, mat: matValue(e.def.material, e.def.matTune), foliage: this.store.foliage(this.viewer, id, src, 'hybrid'), yaw: 0 }];
         const saved = this.viewer.mode; this.viewer.mode = 'lit';
         this.impostors.bake(id, SPECIES.findIndex((d) => d.id === id), draws, center, radius, b.max[1]);
         this.viewer.mode = saved;
@@ -499,7 +499,7 @@ export class Lab {
     const T = this.viewer.tex, fmt = (x: number | null) => (x === null ? 'n/a' : x.toFixed(1) + ' ms');
     info.lines = [
       ...info.lines.slice(0, 5),
-      ['Bark', ({ oak: 'oak plates (bark_willow_02) + young bark', pine: 'pine plates + orange flakes + shoots', birch: 'paper bark + black base + red twigs' } as Record<string, string>)[this.store.get(id).def.material]],
+      ['Bark', ({ oak: 'oak plates (bark_willow_02) + young bark', pine: 'pine plates + orange flakes + shoots', birch: 'paper bark + black base + red twigs', wiggen: 'braided willow-scan ridges + moss in the grooves + lichen' } as Record<string, string>)[this.store.get(id).def.material]],
       ['Textures', T ? `${T.layers} layers ${T.size}², ${(T.bytes / 1048576).toFixed(1)} MiB GPU, ${(T.download / 1048576).toFixed(1)} MiB dl` : 'not loaded'],
       ['Triangles LOD0/1/2', this.store.get(id).built!.lods.map((l) => (l.tris / 1000).toFixed(0) + 'k').join(' / ')],
       ['Draw calls (tree)', '1 per LOD (one pipeline)'],

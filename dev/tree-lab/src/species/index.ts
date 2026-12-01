@@ -57,7 +57,9 @@ export interface SpeciesDef {
   id: string; species: string; latin: string; variant: string; name: string; status: Status; summary: string;
   seed: number; preset: string; params: Record<string, unknown>;
   /** bark material family (renderer) */
-  material: 'oak' | 'pine' | 'birch';
+  material: 'oak' | 'pine' | 'birch' | 'wiggen';
+  /** per-specimen material tune 0…1 (Wiggentree: moss cover from the moss gene) */
+  matTune?: number;
   /** summer foliage */
   foliage: FoliageSpec;
   crownR: number;
@@ -107,7 +109,14 @@ const junctionPoi = (sk: Skeleton, trunkY: number, trunkDist: number): Poi => {
 };
 
 // Wiggentree (magical, seed-defined; Stage A: structure). Placeholder foliage until Stage C: sparse birch-layer leaves.
-const WIGGEN_LEAVES: FoliageSpec = { ...BIRCH_LEAVES, seed: 61, density: 0.55, fullness: 0.6, droop: 0.7 };
+const WIGGEN_LEAVES: FoliageSpec = {
+  // sparse, hanging: small sprays of narrow leaves strung along the weeping streamers (birch sprite layer, drooping)
+  type: 'broad', spriteLayer: 1, cardLayer: 4, seed: 61, maxR: 0.009, zone: 2.6, spacing: 0.16, shootLen: [0.08, 0.2], diverge: 0.5,
+  perShoot: [2, 4], leafLen: [0.075, 0.12], leafy: 1, toLight: 0.25, droop: 0.95, extinction: 0.35, sideLight: 1, shedBelow: 0.06, density: 0.6,
+  spray: { levels: 1, laterals: [1, 2], latLen: [0.35, 0.7], latAngle: [0.5, 0.9], volume: 0.8 },
+  leavesPerM: 22, reach: 0.04, fullness: 0.55, interiorCard: 0.15,
+  twigR: 0.001, card: [0.18, 0.26], clump: 0.9, clumpCell: 0.8,
+};
 // the strands, the limb bases and the root crowns are one fused surface; the region comes from the grown specimen
 const wiggenMesh = (sk: Skeleton, chains: Chain[], lod: LodSpec, out: MeshOut) => {
   const w = (sk as unknown as { wiggen: WiggenInfo }).wiggen;
@@ -152,10 +161,13 @@ export function makeWiggenDef(seed = WIGGEN.seed, age: number | WiggenStage = 'm
   return {
     id: id ?? wiggenId(seed, age, env, overrides), species: 'Wiggentree', latin: WIGGEN.latin,
     variant: `Seed ${seed} · ${stageLabel}${nEnv ? ' · custom site' : ''}${nOv ? ` · ${nOv} override${nOv > 1 ? 's' : ''}` : ''}`,
-    name: `Wiggentree — seed ${seed}`, status: 'new', material: 'oak',
+    name: `Wiggentree — seed ${seed}`, status: 'new', material: 'wiggen', matTune: genes.moss * (0.7 + 0.3 * (site.moisture ?? 0.6)),
     summary: 'Magical species, fully procedural from a seed: intertwined spiralling trunk of fused wood strands, serpentine limbs, exposed twisted roots.',
     seed, preset: `growWiggen(seed ${seed}, ${stageLabel})`, crownR: 8, figure: [2.5, 7.5], params,
-    grow: () => growWiggen({ seed, age: years, env, overrides }), bark: wiggenBark as BarkFn, foliage: WIGGEN_LEAVES, mesh: wiggenMesh,
+    grow: () => growWiggen({ seed, age: years, env, overrides }), bark: wiggenBark as BarkFn, foliage: { ...WIGGEN_LEAVES, seed: 61 + seed, density: 1, droop: 0.75 + 0.25 * genes.leafDroop,
+      // leaf density from the gene and moisture; the season sheds the least-lit shoots first (bare below 0.02)
+      leavesPerM: 22 * (genes.leafDensity / 0.7) * (0.75 + 0.4 * site.moisture),
+      shedBelow: site.season < 0.02 ? 9 : site.season > 0.98 ? 0.06 : 0.62 + 0.45 * (1 - site.season) }, mesh: wiggenMesh,
     poi: (sk) => { const w = (sk as unknown as { wiggen: WiggenInfo }).wiggen; return { trunkY: Math.min(1.6, w.forkY * 0.4), trunkAz: 0.5, trunkDist: 2.5 + w.trunkR * 7, junction: [0, w.forkY, 0], junctionAz: 0.7, junctionEl: 0.2, junctionDist: 3 + w.trunkR * 6 }; },
   };
 }

@@ -7,7 +7,7 @@ import { groundAt } from '../framework/math.ts';
 import { SPECIES, wiggenFromId, type SpeciesDef } from '../species/index.ts';
 import type { BuiltSpecimen } from '../build.ts';
 import { cacheGet, cachePut } from './meshcache.ts';
-import { type Viewer, type GpuMesh, type GpuFoliage, type Draw, type FoliageRep, KIND, MAT } from '../render/viewer.ts';
+import { type Viewer, type GpuMesh, type GpuFoliage, type Draw, type FoliageRep, KIND, MAT, matValue } from '../render/viewer.ts';
 import type { Box, V3 } from './camera.ts';
 import type { Impostors } from '../render/impostor.ts';
 
@@ -292,7 +292,7 @@ export class LabScene {
     const add = (p: Placed, l: number, fade: number, fadeOut: boolean, shadow: boolean) => {
       if (l === 3) { imp.push([p.offset[0], p.offset[1], p.offset[2], p.yaw ?? 0, SPECIES.findIndex((d) => d.id === p.id), 1, fade, fadeOut ? 1 : 0]); return; }
       if (l === 0) this.store.get(p.id).used0 = performance.now();
-      draws.push({ mesh: this.store.gpu(this.viewer, p.id, l), offset: p.offset, kind: KIND.tree, mat: MAT[this.store.get(p.id).def.material], foliage: this.showFoliage ? this.store.foliage(this.viewer, p.id, l, this.rep) : null, yaw: p.yaw ?? 0, fade, fadeOut, castShadow: shadow });
+      draws.push({ mesh: this.store.gpu(this.viewer, p.id, l), offset: p.offset, kind: KIND.tree, mat: matValue(this.store.get(p.id).def.material, this.store.get(p.id).def.matTune), foliage: this.showFoliage ? this.store.foliage(this.viewer, p.id, l, this.rep) : null, yaw: p.yaw ?? 0, fade, fadeOut, castShadow: shadow });
     };
     this.placed.forEach((p, idx) => {
       let l = lod;

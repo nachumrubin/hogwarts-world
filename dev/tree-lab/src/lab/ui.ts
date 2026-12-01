@@ -188,7 +188,7 @@ export function bindUI(lab: Lab): void {
 // ---- Wiggentree generator: every control rebuilds the id (seed, age, site, overrides) and selects it
 const SITE: [keyof WiggenEnv, string, number, number, number][] = [
   ['moisture', 'Moisture', 0, 1, 0.05], ['soilDepth', 'Soil depth', 0, 1, 0.05], ['slope', 'Slope (rad)', 0, 0.6, 0.02], ['slopeDir', 'Downhill az', 0, 6.28, 0.1],
-  ['elevation', 'Elevation', 0, 1, 0.05], ['sun', 'Sunlight', 0, 1, 0.05], ['wind', 'Wind', 0, 1, 0.05], ['windDir', 'Wind az', 0, 6.28, 0.1], ['damage', 'Damage', 0, 1, 0.05],
+  ['elevation', 'Elevation', 0, 1, 0.05], ['sun', 'Sunlight', 0, 1, 0.05], ['wind', 'Wind', 0, 1, 0.05], ['windDir', 'Wind az', 0, 6.28, 0.1], ['damage', 'Damage', 0, 1, 0.05], ['season', 'Leaf season', 0, 1, 0.05],
 ];
 function bindWiggen(lab: Lab, guard: (fn: () => Promise<unknown>) => Promise<void>): () => void {
   const root = $('wgen');

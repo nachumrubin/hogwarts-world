@@ -38,7 +38,10 @@ export const LIGHTS: LightPreset[] = [
 
 export interface GpuMesh { vbuf: GPUBuffer; ibuf: GPUBuffer; lbuf: GPUBuffer | null; idx: Uint32Array | null; indexCount: number; lineCount: number; triangles: number; vertices: number; bytes: number }
 /** Bark material of a tree draw (species family). */
-export const MAT = { oak: 0, pine: 1, birch: 2 } as const;
+export const MAT = { oak: 0, pine: 1, birch: 2, wiggen: 3 } as const;
+/** Material value of a draw: the family index, plus an optional per-specimen tune 0…1 in the fraction (Wiggentree:
+ *  moss cover). The shader takes floor() for the family and fract() for the tune. */
+export const matValue = (family: keyof typeof MAT, tune = 0): number => MAT[family] + Math.min(0.99, Math.max(0, tune));
 /** uniform slot stride (bytes): the U struct, padded to the 256-byte dynamic-offset alignment */
 export const US = 512;
 /** A draw. `fade` (0…1, default 1) and `fadeOut` cross-fade two LODs of one tree with complementary dither patterns. */
@@ -233,7 +236,7 @@ fn aged(layer: i32, x: Ctx, r: f32, r0: f32, r1: f32, big: f32) -> Bark {
 
 /** Bark and wood of one tree fragment: species layers distributed by branch radius (as a proxy for age), height,
  *  orientation, the branch hierarchy and the growth history recorded in the mesh flags (dead, broken, hollow). */
-fn treeSurface(i: VOut, nG: vec3f, x: Ctx, mat: u32) -> Surf {
+fn treeSurface(i: VOut, nG: vec3f, x: Ctx, mat: u32, tune: f32) -> Surf {
   let r = i.rw.x; let relief = i.rw.y; let woodW = clamp(i.rw.z, 0.0, 1.0);
   let flags = u32(i.a.y + 0.5); let order = i32(round(i.a.x));
   let stem = order <= 0 || (flags & 16u) != 0u;   // trunk, fused base and forks, roots
@@ -273,6 +276,33 @@ fn treeSurface(i: VOut, nG: vec3f, x: Ctx, mat: u32) -> Surf {
     let pw = select(0.0, smoothstep(bound + 0.9, bound - 0.9, lp.y) * smoothstep(0.07, 0.16, r), stem);
     if (pw > 0.001) { var lb = aged(1, x, r, 0.22, 0.4, 1.7); lb.alb = lb.alb * vec3f(0.72, 0.68, 0.66) * (0.75 + 0.35 * mac); s = hblend(s, lb, pw); }
     strength = mix(1.2, 1.7, pw);
+  } else if (mat == 3u) {
+    // ---- Wiggentree: grey-brown bark in long braided ridges that follow each wood strand (the willow scan, coarse
+    // on the old cords), young shoots olive; moss fills the grooves, the upper faces and the root crown (cover from
+    // the seed's moss gene, via tune), pale lichen crusts the exposed ridges
+    let yb = layerTri(3, x, 0.6);
+    s = Bark(vec3f(0.075, 0.068, 0.05) * (0.85 + 0.3 * mac) * (0.85 + 0.3 * (1.0 - dot(yb.alb, vec3f(0.33)))), yb.h, yb.pn * 0.35, 0.66, yb.ao);
+    let m = smoothstep(0.02, 0.1, r);
+    if (m > 0.001) {
+      var pb = aged(0, x, r, 0.25, 0.7, 2.2);
+      let g = dot(pb.alb, vec3f(0.3, 0.55, 0.15));
+      pb.alb = mix(vec3f(g), pb.alb, 0.35) * vec3f(0.6, 0.55, 0.47) * (0.78 + 0.44 * mac);
+      s = hblend(s, pb, m);
+    }
+    strength = mix(0.9, 1.9, smoothstep(0.15, 0.8, r));
+    let up = clamp(nG.y * 0.8 + 0.25, 0.0, 1.0);
+    let groove = clamp(-relief / max(0.012, 0.05 * clamp(r, 0.03, 1.5)), 0.0, 1.0);
+    let low = 1.0 - smoothstep(0.1, 1.6, lp.y);
+    let field = fbm(lp * 2.1 + 5.0) * 0.62 + fbm(lp * 8.0 + 1.0) * 0.3;
+    let mz = smoothstep(0.66, 0.86, field + up * 0.3 + groove * 0.32 + low * 0.2 + (tune - 0.55) * 0.6 - s.h * 0.3) * smoothstep(0.015, 0.1, r) * 0.9;
+    if (mz > 0.001) {
+      let mt = fbm(lp * 31.0 + 9.0);
+      let moss = Bark(mix(vec3f(0.03, 0.042, 0.014), vec3f(0.07, 0.085, 0.028), mt) * (0.8 + 0.35 * mac), s.h + 0.25, s.pn * 0.25 + vec3f(mt - 0.5) * 0.15, 0.95, mix(s.ao, 1.0, 0.4));
+      s = hblend(s, moss, mz);
+      strength = strength * (1.0 - 0.55 * mz);
+    }
+    let lich = smoothstep(0.66, 0.8, fbm(lp * 4.7 + 23.0) + s.h * 0.3) * smoothstep(0.04, 0.3, r) * (1.0 - mz) * (0.4 + tune * 0.6);
+    s.alb = mix(s.alb, vec3f(0.24, 0.25, 0.2), lich * 0.55);
   } else {
     // ---- silver birch: red-brown young twigs with pale lenticels → white paper bark with dark lenticels from
     // ~5 cm → black, deeply fissured bark at the base of the mature stem, rising in irregular streaks
@@ -355,7 +385,7 @@ fn ggx(N: vec3f, V: vec3f, L: vec3f, rough: f32) -> f32 {
     // ---- materials: physically based (Lambert + GGX, F0 0.04), sky and ground bounce, sun shadow map
     var sf = Surf(vec3f(0.3), n, 0.9, 1.0);
     if (kind == 0u) {
-      if (u.mode.z > 0.5) { sf = treeSurface(i, nl, x, u32(u.mode.y + 0.5)); sf.n = rotY(sf.n, u.cam.w); }
+      if (u.mode.z > 0.5) { sf = treeSurface(i, nl, x, u32(floor(u.mode.y + 0.001)), fract(u.mode.y + 0.001)); sf.n = rotY(sf.n, u.cam.w); }
       else { sf.alb = vec3f(0.13, 0.11, 0.09); }
     } else if (kind == 1u) {
       let gg = abs(fract(i.wp.xz / 5.0 + 0.5) - 0.5) * 5.0; let w = fwidth(i.wp.xz) * 1.2;
@@ -589,7 +619,8 @@ fn folAlpha(a: f32, uv: vec2f, boost: f32, s: f32) -> f32 {
     if (u.fx.z > 0.5) { return vec4f(1.0, 0.0, 1.0, 1.0); }
     // twiglets: smooth young bark, species colour
     var tw = vec3f(0.13, 0.11, 0.085);
-    if (u32(u.mode.y + 0.5) == 2u) { tw = vec3f(0.09, 0.045, 0.03); }
+    if (u32(floor(u.mode.y + 0.001)) == 2u) { tw = vec3f(0.09, 0.045, 0.03); }
+    if (u32(floor(u.mode.y + 0.001)) == 3u) { tw = vec3f(0.075, 0.07, 0.05); }
     if (mode == 6u) { return vec4f(srgb(tw), 1.0); }
     if (mode == 7u) { return vec4f(octEnc(rotY(Ng, -u.cam.w)) * 0.5 + 0.5, mix(0.55, 1.0, exposure), 1.0); }
     let sky = mix(u.hor.xyz, u.zen.xyz, 0.5 + 0.5 * Ng.y) * (0.6 + 0.4 * Ng.y) * u.zen.w;

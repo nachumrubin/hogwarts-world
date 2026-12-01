@@ -35,7 +35,7 @@ export interface WiggenEnv {
   /** prevailing wind azimuth (rad, towards) and strength 0…1 (lean, crown flagging) */ windDir: number; wind: number;
   /** ground elevation 0 valley … 1 exposed upland (stunted, tighter twist, lower crown) */ elevation: number;
   /** environmental damage 0…1 (storm-broken limbs, deadwood; grows with age) */ damage: number;
-  /** seasonal foliage state 0 bare … 1 full (Stage C) */ season: number;
+  /** seasonal foliage state 0 bare … 1 full leaf (leaf density; the leaf colour does not change yet) */ season: number;
 }
 export const WIGGEN_ENV: WiggenEnv = { moisture: 0.6, soilDepth: 0.4, slope: 0, slopeDir: 0, sun: 0.8, windDir: 0.7, wind: 0.3, elevation: 0, damage: 0.2, season: 1 };
 
@@ -122,7 +122,8 @@ export function stageOf(age: number, env: WiggenEnv, g: WiggenGenes) {
     rootExposure: (0.3 + 0.7 * smooth(10, 220, a)) * (1.25 - 0.5 * env.soilDepth) * (1 + 0.25 * Math.abs(env.moisture - 0.5) * 2),
     limbs: smooth(3, 60, a),                                                  // structural limbs develop
     spread: 0.55 + 0.45 * smooth(10, 120, a) + 0.5 * old,                    // ancient crowns sprawl on long, heavy limbs
-    droop: 0.75 + 0.25 * smooth(20, 120, a) + 0.45 * old,                     // old limbs sag towards the ground
+    droop: 0.75 + 0.25 * smooth(20, 120, a) + 0.2 * old,                      // old limbs sag towards the ground
+    reach: 1 + 0.45 * old,                                                    // ancient limbs run long and heavy
     fork: 1 - 0.2 * old + 0.2 * Math.max(0, WIGGEN_ENV.sun - env.sun),         // ancient: limbs part lower; shade: higher
     strandsUsed: a < 15 ? Math.min(3, g.strands) : a < 40 ? Math.min(4, g.strands) : g.strands, // cords join as it grows
     damage: env.damage * (0.15 + 0.85 * smooth(20, 400, a)),                  // storms accumulate
@@ -299,7 +300,7 @@ export function growWiggen(o: WiggenInput): { sk: Skeleton; info: Record<string,
     const toward = (1 + g.asymmetry * dot(out, asym)) * (1 + 0.7 * env.wind * dot(out, windV));
     const rise = leader ? sL.range(0.9, 1.25) : g.limbRise * sL.range(0.6, 1.4);
     const dir = norm(add(mul(out, Math.cos(rise)), [0, Math.sin(rise), 0]));
-    const L = leader ? Math.max(1.5, (crownTop - Hf) * 0.85) * sL.range(0.8, 1.05) : crownR * g.limbLength * toward * sL.range(0.75, 1.2);
+    const L = (leader ? Math.max(1.5, (crownTop - Hf) * 0.85) * sL.range(0.8, 1.05) : crownR * g.limbLength * toward * sL.range(0.75, 1.2)) * st.reach;
     growLimb(s.top, dir, L, s.top.r * (leader ? 0.95 : 1.05), 1, limbId++, (leader ? g.limbDroop * 0.45 : g.limbDroop) * st.droop);
   });
   // extra primaries from the strands higher up
@@ -313,6 +314,36 @@ export function growWiggen(o: WiggenInput): { sk: Skeleton; info: Record<string,
     const toward = (1 + g.asymmetry * dot(out, asym)) * (1 + 0.7 * env.wind * dot(out, windV));
     growLimb(n, norm(add(mul(out, Math.cos(rise)), [0, Math.sin(rise), 0])), crownR * sL.range(0.55, 0.95) * toward, n.r * sL.range(0.5, 0.72), 1, limbId++, g.limbDroop * st.droop);
   }
+
+  // ---- 6. weeping streamers: thin pendulous shoots hanging from the outer limbs, swaying a little downwind; they
+  // carry the sparse, willow-like foliage (the leaves themselves come from the foliage system, on this wood)
+  const sF = streamOf(o.seed, 'foliage');
+  let nStream = 0;
+  const maxStream = Math.round(230 * g.leafDensity * st.limbs);
+  const hang = (from: TNode, d0: V3, k0: number) => {
+    const L = sF.range(0.7, 2.3) * g.leafDroop * (0.45 + 0.55 * st.limbs);
+    const seg = 0.16, steps = Math.max(3, Math.round(L / seg)), ph = sF.range(0, 40);
+    let d = norm(add(mul(d0, 0.5), [0, -0.4, 0])), m = from;
+    for (let k = 1; k <= steps; k++) {
+      d = norm(add(d, [0.25 * noise3(k * 0.2, ph, 0.1, nz + 41) + 0.1 * env.wind * windV[0], -0.55, 0.25 * noise3(k * 0.2, ph, 2.3, nz + 42) + 0.1 * env.wind * windV[2]]));
+      const p = add(m.p, mul(d, seg));
+      if (p[1] < 0.35) break;
+      const n = sk.add(m, p, Math.min(4, from.order + 1));
+      n.r = Math.max(0.0025, 0.0065 * (1 - (0.6 * k) / steps));
+      m = n;
+    }
+    nStream++; void k0;
+  };
+  limbsOut.forEach((nodes, li) => {
+    if (nodes.length < 3 || nodes[0].dead) return;
+    const ord = nodes[0].order;
+    const gap = Math.max(2, Math.round(sF.range(2.5, 5.5) / (0.4 + g.leafCluster)));
+    for (let k = Math.floor(nodes.length * (ord === 1 ? 0.6 : 0.35)); k < nodes.length; k += gap) {
+      const n = nodes[k];
+      if (n.dead || n.broken || nStream >= maxStream || n.p[1] < 1.4 || sF() > 0.75) continue;
+      hang(n, norm(sub(n.p, nodes[Math.max(0, k - 1)].p)), li * 64 + k);
+    }
+  });
 
   // ---- 5. roots: from each strand base, arching, twisting, branching, diving
   const ground = groundAt;
@@ -375,17 +406,18 @@ export function growWiggen(o: WiggenInput): { sk: Skeleton; info: Record<string,
   if (nBroken) events.push(`${nBroken} limb${nBroken > 1 ? 's' : ''} storm-broken (damage ${env.damage.toFixed(2)}, limb-loss gene ${g.limbLoss.toFixed(2)})`);
   if (nDead) events.push(`${nDead} branch${nDead > 1 ? 'es' : ''} died back (decay gene ${g.decay.toFixed(2)})`);
   events.unshift(`${Math.round(o.age ?? WIGGEN_STAGES.mature)} years · ${stageName(o.age ?? WIGGEN_STAGES.mature)} · ${nStr} cords${nWrap ? ` + ${nWrap} wrapping` : ''}`);
-  return { sk, info: { ...info, growMs: Math.round(performance.now() - t0), ...sk.stats(), limbs: limbsOut.length, broken: nBroken, dead: nDead, events } };
+  return { sk, info: { ...info, growMs: Math.round(performance.now() - t0), ...sk.stats(), limbs: limbsOut.length, broken: nBroken, dead: nDead, streamers: nStream, events } };
 }
 
 /** Wiggentree bark relief: long ridges and grooves following the wood (the axis), coarse with girth, a few knots. */
 export function wiggenBark(p: V3, axis: V3, r: number, _node?: TNode, at?: [number, number]): number {
   const s = 2.6 / Math.max(0.2, Math.min(r, 1));
   return barkSample(p, axis, (a, along, tube) => {
-    const ridge = 1 - Math.abs(noise3(a * r * s, along * 0.55, r * 2, 61));
-    const fine = tube ? 0 : (1 - Math.abs(noise3(a * r * s * 3.1, along * 1.6, 0, 62))) * 0.35;
+    // fibres: sharp ridges winding slowly around the wood (a braided look), fine splits between them, knots and burls
+    const ridge = 1 - Math.abs(noise3(a * r * s + along * 0.35, along * 0.45, r * 2, 61));
+    const fine = tube ? 0 : (1 - Math.abs(noise3(a * r * s * 3.1 + along * 0.9, along * 1.6, 0, 62))) * 0.3;
     const knot = Math.max(0, fbm3(p[0] * 1.3, p[1] * 1.3, p[2] * 1.3, 63, 2) - 0.45) * 2.5;
-    return clamp(r, 0.03, 1.2) * 0.07 * (Math.pow(ridge, 2.5) - 0.4 + fine + knot);
+    return clamp(r, 0.03, 1.2) * 0.095 * (Math.pow(ridge, 3) - 0.38 + fine + knot);
   }, at);
 }
 void cross; void len;
