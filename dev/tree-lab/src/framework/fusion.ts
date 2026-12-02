@@ -24,6 +24,8 @@ export interface FusionOpts {
    *  0.5 m, must exceed the largest blend radius) */
   runningR?: boolean;
   gate?: number;
+  /** extra margin (m) for the coarse block activity test, for strongly displaced surfaces (default 0) */
+  activePad?: number;
   seqBlend?: number;
   /** optional carve: signed distance of the removed volume (negative inside), given the uncarved distance */
   carve?: (p: V3, d: number) => number;
@@ -194,7 +196,7 @@ export function fuse(sk: Skeleton, o: FusionOpts, out: MeshOut): { triangles: nu
     const list = caps.filter((c) => !(c1[0] < c.lo[0] - 0.3 || c1[1] < c.lo[1] - 0.3 || c1[2] < c.lo[2] - 0.3 || c0[0] > c.hi[0] + 0.3 || c0[1] > c.hi[1] + 0.3 || c0[2] > c.hi[2] + 0.3));
     const dc = list.length ? field(ctr, list).d : 1e3;
     const flareMargin = o.flare && ctr[1] - half < o.flare.top + 0.5 ? o.flare.depth * (1 + o.flare.slope) + 0.2 : 0;
-    const active = Math.abs(dc) < half * 1.7 + 0.35 + flareMargin; // conservative: a missed block would leave a crack along its faces
+    const active = Math.abs(dc) < half * 1.7 + 0.35 + flareMargin + (o.activePad ?? 0); // conservative: a missed block would leave a crack along its faces
     const fill = dc < 0 ? -1e3 : 1e3;
     if (active) blockCaps[I + bx * (J + by * K)] = list;
     for (let k = K * B; k <= Math.min(nz - 1, (K + 1) * B); k++) for (let j = J * B; j <= Math.min(ny - 1, (J + 1) * B); j++) for (let i = I * B; i <= Math.min(nx - 1, (I + 1) * B); i++) {

@@ -10,6 +10,8 @@ import { type V3, fbm3, noise3, groundAt, sub, clamp } from '../framework/math.t
 import { growOak, oakBark, OAK, OAK_A, OAK_B, OAK_C, type OakConfig } from './oak.ts';
 import { growPine, pineBark, PINE } from './pine.ts';
 import { growBirch, birchBark, BIRCH } from './birch.ts';
+import { growWiggen4, wiggen4Bark, wiggen4Carve, WIGGEN4_VERSION, type Wiggen4Info } from './wiggen4.ts';
+import { matureBlueprint, ancientBlueprint } from './wiggen4-heroes.ts';
 import { growWiggen3, wiggen3Bark, wiggen3Carve, HEROES, WIGGEN3_VERSION, type HeroKind, type Wiggen3Info } from './wiggen3.ts';
 import { growWiggen2, wiggen2EntranceCarve, WIGGEN2_VERSION, type Wiggen2Info } from './wiggen2.ts';
 import { WIGGEN, WIGGEN_ENV, WIGGEN_STAGES, deriveGenes, growWiggen, stageName, wiggenHollowCarve, type WiggenEnv, type WiggenGenes, type WiggenInfo, type WiggenStage, wiggenBark } from './wiggen.ts';
@@ -250,7 +252,37 @@ export function makeWiggen3Def(kind: HeroKind, cut = false, flat = false): Speci
     poi: (sk) => { const w = (sk as unknown as { wiggen3: Wiggen3Info }).wiggen3; return { trunkY: Math.min(2, w.forkY * 0.3), trunkAz: 0.5, trunkDist: 3 + w.trunkR * 5, junction: [0, w.forkY, 0], junctionAz: 0.7, junctionEl: 0.2, junctionDist: 4 + w.trunkR * 5 }; },
   };
 }
+// ---- Wiggentree V4 heroes: structural blueprints (spline paths) consumed by the volume-envelope mesher.
+// ids: 'wiggen4:mature' | 'wiggen4:ancient', optional ':cut' (capped cutaway through the chamber), ':flat' (no relief)
+const wiggen4Mesh = (sk: Skeleton, chains: Chain[], lod: LodSpec, out: MeshOut) => {
+  const w = (sk as unknown as { w4: Wiggen4Info }).w4, geo = (sk as unknown as { w4geo: Parameters<typeof wiggen4Bark>[0] }).w4geo;
+  const flat = (sk as unknown as { w4flat?: boolean }).w4flat;
+  const bark = (flat ? () => 0 : wiggen4Bark(geo)) as BarkFn;
+  const li = lod.step < 2 ? 0 : lod.step < 4 ? 1 : 2;
+  if (li >= 2) { meshChains(sk, chains, lod, bark, out); return; }
+  const ext = sub(w.region.max, w.region.min);
+  let cell = clamp(w.H * (w.trunkR > 1.5 ? 0.005 : 0.0044), 0.045, 0.09) * (li ? 2.2 : 1);
+  while ((ext[0] * ext[1] * ext[2]) / cell ** 3 > 2.2e7) cell *= 1.05;
+  const big = w.trunkR > 1.5;
+  const o: FusionOpts = { min: w.region.min, max: w.region.max, cell, minR: w.minR, bark, pad: big ? 1.3 : 0.8, runningR: true, gate: big ? 1.2 : 0.65, activePad: big ? 1.5 : 0, blend: 0.13, seqSpan: 60, seqBlend: 0.05, ground: groundAt, flare: { top: 0.4, depth: 0.3, steps: 3, slope: 0.15 }, carve: (w.cavities.length || w.cut) ? wiggen4Carve(w) : undefined };
+  const starts = tubeStarts(chains, o, FUSE_OVERLAP);
+  fuse(sk, o, out);
+  meshChains(sk, chains, lod, o.bark, out, { startCut: (c) => starts.get(c) ?? 0 });
+};
+export function makeWiggen4Def(kind: 'mature' | 'ancient', cut = false, flat = false): SpeciesDef {
+  const bp = kind === 'mature' ? matureBlueprint() : ancientBlueprint();
+  const def = makeWiggenDef(1, kind === 'ancient' ? 'ancient' : 'mature');
+  return {
+    ...def, id: `wiggen4:${kind}${cut ? ':cut' : ''}${flat ? ':flat' : ''}`, name: `${bp.name}${cut ? ' (cutaway)' : ''}`, status: 'new', variant: `V4 blueprint hero · ${kind}`,
+    summary: 'Structural blueprint (spline paths: trunk, cords, limbs, roots, buttresses, deadwood, cavities) meshed as one implicit surface.',
+    preset: `blueprint '${kind}'`, params: { generator: WIGGEN4_VERSION, paths: bp.paths.length, height: bp.height },
+    grow: () => { const r = growWiggen4(bp, { cut }); (r.sk as unknown as { w4flat: boolean }).w4flat = flat; return r; }, mesh: wiggen4Mesh, crownR: bp.height * 0.4, figure: [bp.height * 0.42, bp.height * 0.35],
+    poi: (sk) => { const w = (sk as unknown as { w4: Wiggen4Info }).w4; return { trunkY: w.H * 0.25, trunkAz: 0.5, trunkDist: 3 + w.trunkR * 5, junction: [0, w.forkY * 0.75, 0], junctionAz: 0.7, junctionEl: 0.2, junctionDist: 4 + w.trunkR * 5 }; },
+  };
+}
 export function wiggenFromId(id: string): SpeciesDef | null {
+  const v4 = /^wiggen4:(mature|ancient)(:cut)?(:flat)?$/.exec(id);
+  if (v4) return makeWiggen4Def(v4[1] as 'mature' | 'ancient', !!v4[2], !!v4[3]);
   const v3 = /^wiggen3:(mature|ancient)(:cut)?(:flat)?$/.exec(id);
   if (v3) return makeWiggen3Def(v3[1] as HeroKind, !!v3[2], !!v3[3]);
   const v2 = /^wiggen2:(\d+):(\w+)$/.exec(id);

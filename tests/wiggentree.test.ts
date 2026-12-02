@@ -125,3 +125,53 @@ test('Wiggentree V3: formation relief is continuous along the trunk (no steps wh
   }
   assert.equal(jumps, 0);
 });
+
+import { growWiggen4, wiggen4Bark } from '../dev/tree-lab/src/species/wiggen4.ts';
+import { matureBlueprint, ancientBlueprint } from '../dev/tree-lab/src/species/wiggen4-heroes.ts';
+
+test('Wiggentree V4: blueprint heroes are deterministic and finite; the ancient carries a chamber, cavities and deadwood', () => {
+  for (const bp of [matureBlueprint, ancientBlueprint]) {
+    const a = growWiggen4(bp()), b = growWiggen4(bp());
+    assert.equal(a.sk.nodes.length, b.sk.nodes.length);
+    for (let n = 0; n < a.sk.nodes.length; n += 97) assert.deepEqual(a.sk.nodes[n].p, b.sk.nodes[n].p);
+    for (const n of a.sk.nodes) assert.ok(Number.isFinite(n.r) && n.r > 0 && n.p.every(Number.isFinite));
+  }
+  const anc = growWiggen4(ancientBlueprint()), i = anc.info as unknown as { chamber: { center: number[] } | null; cavities: unknown[] };
+  assert.ok(i.chamber && i.cavities.length >= 3);
+  assert.ok(anc.sk.nodes.some((n) => n.broken) && anc.sk.nodes.some((n) => n.dead));
+  assert.equal((growWiggen4(matureBlueprint()).info as unknown as { chamber: unknown }).chamber, null);
+});
+
+test('Wiggentree V4: the blueprint is configurable (moving one control point moves only that path)', () => {
+  const bp = matureBlueprint(), base = growWiggen4(bp);
+  const bp2 = matureBlueprint(), c1 = bp2.paths.find((p) => p.id === 'C1')!;
+  const last = c1.pts[c1.pts.length - 1] as { p: [number, number, number] };
+  last.p = [last.p[0] + 0.05, last.p[1], last.p[2]];
+  const moved = growWiggen4(bp2);
+  const g0 = (base.sk as unknown as { w4: { paths: { id: string; p: number[][] }[] } }).w4.paths, g1 = (moved.sk as unknown as { w4: { paths: { id: string; p: number[][] }[] } }).w4.paths;
+  const tip = (g: typeof g0, id: string) => g.find((p) => p.id === id)!.p.at(-1)!;
+  assert.ok(Math.abs(tip(g1, 'C1')[0] - tip(g0, 'C1')[0]) > 0.3);
+  assert.deepEqual(tip(g1, 'C3'), tip(g0, 'C3'));
+  assert.deepEqual(tip(g1, 'trunk'), tip(g0, 'trunk'));
+});
+
+test('Wiggentree V4: relief is continuous on the bole (no steps where the nearest capsule changes)', () => {
+  const r = growWiggen4(matureBlueprint());
+  const geo = (r.sk as unknown as { w4geo: Parameters<typeof wiggen4Bark>[0] }).w4geo, bark = wiggen4Bark(geo);
+  const nodes = r.sk.nodes.filter((n) => n.parent && n.r > 0.3);
+  let jumps = 0;
+  for (const R0 of [1.2, 1.6, 2.0]) for (let a = 0; a < 6.28; a += 0.7) {
+    let prev: number | null = null;
+    for (let y = 1; y < 6; y += 0.005) {
+      const p: [number, number, number] = [Math.cos(a) * R0, y, Math.sin(a) * R0];
+      let n = nodes[0], bd = 1e9;
+      for (const m of nodes) { const d = Math.hypot(m.p[0] - p[0], m.p[1] - p[1], m.p[2] - p[2]) - m.r; if (d < bd) { bd = d; n = m; } }
+      const ax: [number, number, number] = n.parent ? (() => { const d = n.p.map((x, k) => x - n.parent!.p[k]); const L = Math.hypot(...d) || 1; return d.map((x) => x / L) as [number, number, number]; })() : [0, 1, 0];
+      const v = bark(p, ax, n.r, n);
+      // only where the surface can be: near a capsule (off the surface a switch of the nearest capsule is harmless)
+      if (prev !== null && bd < 0.15 && Math.abs(v - prev) > 0.03) jumps++;
+      prev = bd < 0.15 ? v : null;
+    }
+  }
+  assert.equal(jumps, 0);
+});
